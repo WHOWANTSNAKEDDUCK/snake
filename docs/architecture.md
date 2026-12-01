@@ -1,78 +1,78 @@
 # Архитектура Rust Arena
 
-## Реализовано сейчас
+## Реализовано в workspace
 
-Workspace включает два настоящих компонента: библиотеку `arena-core` и отладочный клиент `rust-arena-client`. Ядро хранит сетку, препятствия, участников, еду, seed RNG, состояние и события. Оно не знает, кто вычислил действие, и не зависит от Macroquad. Клиент получает `BotObservation`, вызывает встроенные алгоритмы, передаёт набор действий и рисует копию `ArenaSnapshot`.
+- `crates/arena-core` — детерминированная многопользовательская модель, столкновения, еда, события, fixed-step цикл и read-only наблюдения. Он не зависит от интерфейса и исполнительной среды.
+- `crates/bot-engine` — вызов локального `rustc`, диагностики, временный ABI v1 и отдельный Wasmtime runtime для каждого алгоритма.
+- `crates/client` — Macroquad-отрисовка, четыре доверенных Native-бота и выбор пользовательского WASM-файла через `--bot`.
+
+Исходники и тесты этих crates созданы. Из-за отсутствия `rustc`, `cargo` и Git в рабочем окружении Stage 02 пока не прошёл фактическую проверку сборки или исполнения; см. `docs/development_log.md`.
 
 ```mermaid
 flowchart LR
-    Bot[Доверенный алгоритм клиента] -->|Direction| Client[crates/client]
-    Client -->|BotAction для всех ID| Core[crates/arena-core]
-    Core -->|BotObservation, копия| Bot
-    Core -->|ArenaSnapshot, копия| Render[Macroquad renderer]
-    Core -->|GameEvent| Client
-    Core --> Arena[Board · Snake · Food · MatchResult]
+    Native[Доверенные Native-боты\ncrates/client] -->|Direction| Client[Клиент]
+    User[Локальный Rust-файл] --> Compiler[bot-engine / rustc]
+    Compiler -->|WASM + diagnostics| Runtime[bot-engine / Wasmtime]
+    Core[arena-core] -->|BotObservation snapshot| Client
+    Client -->|BotInput ABI v1| Runtime
+    Runtime -->|Direction или typed error| Client
+    Client -->|BotAction batch + failures| Core
+    Core -->|ArenaSnapshot + events| Client
+    Client --> Renderer[Macroquad renderer]
 ```
 
-`Position`, `Direction`, `Board`, детерминированный `SeededRng` и принцип конечного перебора свободных клеток перенесены из прежнего ядра. Старая модель одиночного `Game` и ввод клавиатуры заменены многопользовательской моделью `Arena`.
-
-## Целевая архитектура
-
-Следующие crates появятся вместе с работающими функциями. Пустые библиотеки сейчас не создаются.
+## Границы и зависимости
 
 ```mermaid
-flowchart LR
-    Client[client: интерфейс и renderer] --> SDK[snake-sdk: API бота]
-    Client --> Protocol[protocol: формат сообщений]
-    SDK --> Engine[bot-engine: компиляция и WASM]
-    Engine --> Wasmtime[Wasmtime sandbox]
-    Server[server: матчи и сессии] --> Protocol
-    Server --> Core[arena-core: правила и симуляция]
+graph TD
+    Core[arena-core]
+    Engine[bot-engine]
+    Client[client]
+    Rustc[локальный rustc]
+    Wasmtime[Wasmtime 51]
+    Macroquad[Macroquad]
+    Client --> Core
+    Client --> Engine
     Engine --> Core
-    Challenge[challenge-engine: учебные условия] --> Core
-    Academy[lessons / Академия] --> Challenge
-    Workshop[Мастерская] --> SDK
-    Workshop --> Engine
-    ArenaUI[Клиент / Арена] --> Server
+    Engine --> Rustc
+    Engine --> Wasmtime
+    Client --> Macroquad
 ```
 
-На текущем этапе нет `server`, WebSocket, Wasmtime, пользовательской компиляции, полноценного SDK, редактора, академии, профиля или базы данных.
+`arena-core` остаётся самостоятельным: ему неизвестны Wasmtime и `bot-engine`. `bot-engine` использует `arena-core` только для преобразования копии `BotObservation` в компактный ввод ABI; игровая модель не вызывает исполнительный слой. `client` компилирует файл до игрового цикла, инстанцирует бота, собирает решения всех активных змеек из одного состояния, затем одним вызовом передаёт команды и дисквалифицированные ID ядру.
 
-## Модель состояния и API
+В workspace пока нет пустых заготовок серверного, сетевого, SDK- или академического пакетов.
 
-`ArenaConfig` задаёт размеры, частоту тиков, лимит, количество еды, очки, ограничение числа участников, препятствия, фиксированную еду, стартовые позиции и необязательное учебное условие. Конфигурация проверяется до создания арены. Змейка создаётся через `SnakeConfig`; `Arena::add_snake` доступен только в `Ready`.
-
-Изменение состояния проходит через `start`, `pause`, `resume`, `step` и `advance_with`. Снимок `ArenaSnapshot` и индивидуальный `BotObservation` не содержат изменяемых ссылок на ядро. События извлекаются через `pop_event` или `drain_events`; локальная очередь хранит максимум 256 последних событий.
-
-## Жизненный цикл логического шага
+## Жизненный цикл тика
 
 ```mermaid
 sequenceDiagram
-    participant Client as Клиент / runner
-    participant Bot as Алгоритмы
-    participant Arena as Arena
-    Client->>Arena: observe(id) для каждой активной змейки
-    Arena-->>Bot: копии одного состояния до шага
-    Bot-->>Client: Direction для каждого ID
-    Client->>Arena: step(единый список BotAction)
-    Arena->>Arena: проверить ID, повторы и направления
-    Arena->>Arena: рассчитать все цели и поглощение еды
-    Arena->>Arena: учесть освобождающиеся хвосты
-    Arena->>Arena: разрешить тело, головы и обмен голов
-    Arena->>Arena: применить гибель и перемещения одновременно
-    Arena->>Arena: начислить очки, восстановить еду, проверить конец
-    Arena-->>Client: StepReport, snapshot и события
+    participant Client as client
+    participant Core as arena-core
+    participant Native as Native bots
+    participant Wasm as Wasmtime bot
+    Client->>Core: observe(id) для каждого активного ID
+    Core-->>Client: копии одного pre-step состояния
+    Client->>Native: decide(observation)
+    Client->>Wasm: decide(BotInput), один вызов на активного бота
+    Native-->>Client: Direction
+    Wasm-->>Client: Direction или runtime error
+    Client->>Core: step_with_disqualified(actions, failed_ids)
+    Core->>Core: проверка набора команд до мутации
+    Core->>Core: одновременное разрешение движения/столкновений
+    Core-->>Client: StepReport, events, ArenaSnapshot
 ```
 
-`advance_with(Duration, callback)` использует тот же `step` и получает решение для каждой змейки до начала каждого тика. Он ограничивает обработку восемью логическими шагами за один вызов, чтобы большой кадр не блокировал окно. Само правило игры зависит только от числа логических шагов, не от FPS.
+Runtime-ошибка не прерывает вычисление остальных ботов. Клиент передаёт failed ID вместе с успешными действиями; ядро дисквалифицирует таких участников в начале фазы применения шага и продолжает обычное разрешение хода. Подробная ошибка остаётся в состоянии клиента, а ядро хранит типизированную причину `DeathReason::BotFailure`.
 
-## Детерминизм
+## Проверки пользовательского WASM
 
-Свободные клетки перечисляются в порядке строк и столбцов, координаты снимков сортируются, участники обрабатываются по `SnakeId`, команды собираются в упорядоченную map. Генератор SplitMix64 инициализируется seed. Набор действий является полным входом одного шага; отсутствующее решение означает продолжение направления. Клиентские боты сами управляют собственным воспроизводимым состоянием Random Bot.
+`BotCompiler` ограничивает исходный файл размером 64 КиБ, использует отдельный временный каталог, контролирует процесс rustc по таймауту 30 секунд и ограничивает сохраняемый вывод. Компиляция выполняется без Cargo и shell, с целью `wasm32-unknown-unknown`.
 
-## Ограничения текущей версии
+`BotEngine::load_module` ограничивает размер 2 МиБ, валидирует стандартные WASM-байты через Wasmtime, запрещает импорты и требует `abi_version() -> i32` и `decide(i32 × 6) -> i32`. `CompiledBot` создаёт отдельные `Store` и `Instance`. Fuel, память, таблица и стек ограничены `BotLimits`; WASI не предоставляется.
 
-- Snapshot копирует текущее состояние, но интерполяции между предыдущим и текущим телом пока нет.
-- Выбывшие участники остаются как финальные записи со статусом и причиной; их тело больше не блокирует клетки и не участвует в дальнейших столкновениях.
-- Учебные сценарии представлены фиксированными конфигурациями и простыми условиями, без редактора уроков или системы прогресса.
-- Macroquad-приложение — техническая визуализация, не финальный интерфейс.
+Локальная компиляция не изолирует `include_*` и другие возможности чтения доступных файлов. Эти меры не являются достаточной изоляцией для публичного сервера. Для сетевого запуска требуются отдельный процесс и системные лимиты.
+
+## Запланированные компоненты
+
+Полноценный Snake SDK должен скрыть низкоуровневый ABI и предоставить понятную Rust-модель состояния. Следующие этапы добавят редактор, проверку образовательных сценариев на пользовательском коде, сетевой протокол/сервер, полноценный интерфейс, аккаунты и прогресс. Ни одна из этих подсистем сейчас не входит в workspace.

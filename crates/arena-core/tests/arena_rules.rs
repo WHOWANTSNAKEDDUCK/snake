@@ -25,6 +25,65 @@ fn action(id: u32, direction: Direction) -> BotAction {
 }
 
 #[test]
+fn bot_failure_is_applied_as_one_deterministic_step() {
+    let config = ArenaConfig {
+        starting_snakes: vec![
+            straight("failed", 4, 4, 3, Direction::Right),
+            straight("native", 12, 8, 3, Direction::Left),
+        ],
+        ..no_food_config()
+    };
+    let mut arena = start(config, 901);
+    let report = arena.step_with_disqualified(&[action(2, Direction::Down)], &[SnakeId(1)]).unwrap();
+    let snapshot = arena.snapshot();
+    assert_eq!(report.died, vec![SnakeId(1)]);
+    assert_eq!(report.moved, vec![SnakeId(2)]);
+    assert!(matches!(&snapshot.snakes[0].status, SnakeStatus::Dead(DeathReason::BotFailure)));
+    assert_eq!(snapshot.snakes[1].head, Position::new(12, 9));
+    assert_eq!(snapshot.logical_step, 1);
+}
+
+#[test]
+fn invalid_disqualification_is_rejected_before_arena_mutation() {
+    let config = ArenaConfig {
+        starting_snakes: vec![
+            straight("first", 4, 4, 3, Direction::Right),
+            straight("second", 12, 8, 3, Direction::Left),
+        ],
+        ..no_food_config()
+    };
+    let mut arena = start(config, 902);
+    let before = arena.snapshot();
+    assert_eq!(
+        arena.step_with_disqualified(&[], &[SnakeId(1), SnakeId(1)]),
+        Err(ArenaError::DuplicateDisqualification(SnakeId(1))),
+    );
+    assert_eq!(arena.snapshot(), before);
+}
+
+#[test]
+fn one_failed_decision_does_not_skip_other_callbacks_in_the_same_tick() {
+    let config = ArenaConfig {
+        starting_snakes: vec![
+            straight("failed", 4, 4, 3, Direction::Right),
+            straight("continues", 12, 8, 3, Direction::Left),
+        ],
+        ..no_food_config()
+    };
+    let mut arena = start(config, 903);
+    let mut observed = Vec::new();
+    let steps = arena.advance_with_outcomes(Duration::from_millis(100), |id, observation| {
+        observed.push((id, observation.logical_step));
+        if id == SnakeId(1) { Err("bot failed") } else { Ok(Direction::Down) }
+    });
+    assert_eq!(steps, 1);
+    assert_eq!(observed, vec![(SnakeId(1), 0), (SnakeId(2), 0)]);
+    let snapshot = arena.snapshot();
+    assert!(matches!(&snapshot.snakes[0].status, SnakeStatus::Dead(DeathReason::BotFailure)));
+    assert_eq!(snapshot.snakes[1].head, Position::new(12, 9));
+}
+
+#[test]
 fn empty_single_and_multi_snake_arenas_are_supported() {
     let mut arena = Arena::new(no_food_config(), 1).unwrap();
     assert!(arena.snakes().is_empty());

@@ -24,6 +24,8 @@ pub enum DeathReason {
     HeadCollision { position: Position },
     /// Две головы обменялись клетками за один шаг.
     HeadSwap { other: SnakeId },
+    /// Алгоритм не вернул допустимое решение или завершился с runtime-ошибкой.
+    BotFailure,
 }
 
 /// Текущий статус участника.

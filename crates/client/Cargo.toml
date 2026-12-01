@@ -2,10 +2,11 @@
 name = "rust-arena-client"
 version = "0.1.0"
 edition = "2021"
-rust-version = "1.75"
+rust-version = "1.97"
 description = "Отладочный клиент Rust Arena"
 license = "MIT"
 
 [dependencies]
 arena-core = { path = "../arena-core" }
+rust-arena-bot-engine = { path = "../bot-engine" }
 macroquad = "0.4.14"

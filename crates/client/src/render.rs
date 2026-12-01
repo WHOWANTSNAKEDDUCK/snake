@@ -1,9 +1,7 @@
 use std::collections::BTreeMap;
 
-use arena_core::{ArenaSnapshot, MatchState, SnakeId, SnakeSnapshot, SnakeStatus};
+use arena_core::{ArenaSnapshot, Direction, MatchState, SnakeId, SnakeSnapshot, SnakeStatus};
 use macroquad::prelude::*;
-
-use crate::bots::DemoBot;
 
 const GRID: Color = Color::new(0.13, 0.17, 0.22, 1.0);
 const PANEL: Color = Color::new(0.065, 0.09, 0.125, 1.0);
@@ -18,9 +16,28 @@ const PALETTE: [Color; 8] = [
     Color::new(0.76, 0.82, 0.44, 1.0),
 ];
 
+/// Копия сведений о вызываемом алгоритме для отладочной панели.
+#[derive(Clone, Debug)]
+pub struct BotDisplayInfo {
+    /// Отображаемое имя алгоритма.
+    pub name: String,
+    /// Native или WASM.
+    pub kind: &'static str,
+    /// Статус компиляции или пометка встроенного бота.
+    pub compilation_status: &'static str,
+    /// Состояние исполнения.
+    pub execution_status: &'static str,
+    /// Последнее успешно выбранное направление.
+    pub last_direction: Option<Direction>,
+    /// Количество успешных решений.
+    pub calls: u64,
+    /// Последняя ошибка, если она возникла.
+    pub error: Option<String>,
+}
+
 pub fn draw(
     snapshot: &ArenaSnapshot,
-    bots: &BTreeMap<SnakeId, Box<dyn DemoBot>>,
+    bots: &BTreeMap<SnakeId, BotDisplayInfo>,
     speed: f64,
     seed: u64,
     message: &str,
@@ -80,7 +97,7 @@ pub fn draw(
 
 fn draw_sidebar(
     snapshot: &ArenaSnapshot,
-    bots: &BTreeMap<SnakeId, Box<dyn DemoBot>>,
+    bots: &BTreeMap<SnakeId, BotDisplayInfo>,
     x: f32,
     width: f32,
     speed: f64,
@@ -103,15 +120,33 @@ fn draw_sidebar(
 
     for snake in &snapshot.snakes {
         draw_rectangle(x, y - 14.0, 5.0, 48.0, color_for(snake.id));
-        let name = bots.get(&snake.id)
-            .map(|bot| bot.name().to_owned())
+        let bot = bots.get(&snake.id);
+        let name = bot
+            .map(|bot| bot.name.clone())
             .unwrap_or_else(|| snake.name.clone());
         draw_text(&name, x + 14.0, y, 18.0, WHITE);
         y += 22.0;
         draw_text(&format!("Score {:>4}    Length {:>3}", snake.score, snake.length), x + 14.0, y, 15.0, LIGHTGRAY);
         y += 20.0;
         draw_text(&status_name(snake), x + 14.0, y, 14.0, status_color(snake));
-        y += 30.0;
+        y += 19.0;
+        if let Some(bot) = bot {
+            let last = bot.last_direction.map(direction_name).unwrap_or("—");
+            draw_text(
+                &format!("{} · {} · {} · calls {} · {}", bot.kind, bot.compilation_status, bot.execution_status, bot.calls, last),
+                x + 14.0,
+                y,
+                12.0,
+                GRAY,
+            );
+            y += 17.0;
+            if let Some(error) = &bot.error {
+                let short = error.chars().take(42).collect::<String>();
+                draw_text(&format!("Error: {short}"), x + 14.0, y, 12.0, Color::new(1.0, 0.53, 0.42, 1.0));
+                y += 16.0;
+            }
+        }
+        y += 14.0;
     }
 
     if let Some(result) = &snapshot.result {
@@ -154,6 +189,15 @@ fn draw_cell(x: f32, y: f32, cell: f32, position: arena_core::Position, color: C
 
 fn color_for(id: SnakeId) -> Color {
     PALETTE[id.0.saturating_sub(1) as usize % PALETTE.len()]
+}
+
+fn direction_name(direction: Direction) -> &'static str {
+    match direction {
+        Direction::Up => "Up",
+        Direction::Right => "Right",
+        Direction::Down => "Down",
+        Direction::Left => "Left",
+    }
 }
 
 fn state_name(state: MatchState) -> &'static str {

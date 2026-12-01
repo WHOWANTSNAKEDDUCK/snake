@@ -1,6 +1,6 @@
 # Интеграция и публичный API
 
-Текущая библиотека называется `arena-core`, имя импорта Rust — `arena_core`. Модули ядра не зависят от Macroquad. Полный состав доступных типов экспортируется из корня crate.
+Workspace включает `arena-core`, `rust-arena-bot-engine` и `rust-arena-client`. Ядро не зависит от Macroquad или Wasmtime; клиент связывает `BotObservation`, runtime бота и атомарный игровой шаг.
 
 ## Создание арены и змейки
 
@@ -15,77 +15,88 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         Direction::Right,
     )?;
     arena.start()?;
+    assert!(arena.observe(snake_id).is_some());
     Ok(())
 }
 ```
 
-`ArenaConfig::default()` задаёт поле 40 × 40, начальную длину 4, 10 логических шагов в секунду, лимит матча 1800 шагов, 10 объектов еды, 10 очков за еду и до 8 змеек. Новая арена по умолчанию пуста; участники добавляются через `add_snake`/`add_default_snake` до старта либо перечисляются в `starting_snakes`.
+`ArenaConfig::default()` задаёт поле 40 × 40, начальную длину 4, 10 логических шагов в секунду, лимит матча 1800 шагов, 10 объектов еды, 10 очков за еду и до 8 змеек. Для учебных полей передаются фиксированные `starting_snakes`, `obstacles` и `initial_food`.
 
-Для фиксированной расстановки передайте `SnakeConfig`, список `obstacles` и `initial_food` в `ArenaConfig`. `auto_spawn_food = false` отключает дальнейшее заполнение еды. Проверяются размеры, границы, пересечения змей, препятствий и еды, последовательность тела и конфликт стартовых ходов.
-
-## Наблюдение и одновременные действия
+## Компиляция и запуск одного пользовательского бота
 
 ```rust,no_run
 use arena_core::{Arena, ArenaConfig, BotAction, Direction, Position};
+use bot_engine::{BotCompiler, BotEngine, BotInput, BotLimits};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let source = r#"
+        #[unsafe(no_mangle)]
+        pub extern "C" fn abi_version() -> i32 { 1 }
+        #[unsafe(no_mangle)]
+        pub extern "C" fn decide(
+            _x: i32, _y: i32, _food_x: i32, _food_y: i32,
+            _current: i32, allowed: i32,
+        ) -> i32 {
+            if allowed & (1 << 1) != 0 { 1 } else { 0 }
+        }
+    "#;
+    let output = BotCompiler::default().compile_source("example.rs", source)?;
+    let engine = BotEngine::new(BotLimits::default())?;
+    let program = engine.load_module(&output.wasm)?;
+    let mut bot = program.instantiate()?;
+
     let mut arena = Arena::new(ArenaConfig::default(), 99)?;
-    let id = arena.add_default_snake("Example", Position::new(8, 8), Direction::Right)?;
+    let snake_id = arena.add_default_snake("WASM example", Position::new(8, 8), Direction::Right)?;
     arena.start()?;
-    let observation = arena.observe(id).expect("активная змейка получает наблюдение");
-    let decision = if observation.is_safe(observation.own_snake.direction) {
-        observation.own_snake.direction
-    } else {
-        observation.safe_directions().first().copied().unwrap_or(observation.own_snake.direction)
-    };
-    let _report = arena.step(&[BotAction { snake_id: id, direction: decision }])?;
+    let observation = arena.observe(snake_id).expect("змейка активна");
+    let decision = bot.decide(BotInput::from_observation(&observation))?;
+    arena.step(&[BotAction { snake_id, direction: decision.direction }])?;
     let _snapshot = arena.snapshot();
     Ok(())
 }
 ```
 
-`BotObservation` содержит копии собственной змейки, соперников, еды и препятствий, размеры поля, номер шага и `cell_at(Position)`. Вызов `observe` для другой змейки создаёт её индивидуальную точку зрения. Внешний алгоритм не получает ссылку на изменяемое состояние арены.
+При запуске из файла используйте клиент:
 
-`step` принимает одно действие на ID. Неизвестный, неактивный или повторный ID возвращает `ArenaError` до любого изменения. Пропущенная команда и запрещённый разворот на 180° при длине больше одного сегмента заменяются текущим направлением.
+```powershell
+cargo run -p rust-arena-client -- --bot bots/examples/greedy.rs
+```
 
-## Автоматический и пошаговый режимы
+`BotCompiler::compile_file` ограничивает размер чтения и вызывает локальный `rustc`. `CompilationResult` содержит байты WASM и `CompilerDiagnostic`. `BotEngine::load_module` проверяет лимит размера, импорты, экспорты и ABI. `CompiledBot::instantiate` создаёт отдельные `Store` и `Instance`. `WasmBot::decide` принимает `BotInput` и возвращает `BotDecision`; `decide_observation` строит этот ввод из `BotObservation` напрямую.
+
+## Наблюдения, действия и ошибки
+
+`BotObservation` — копия собственной змейки, соперников, еды, препятствий, размеров арены и номера шага. Пользовательский алгоритм не получает ссылку на изменяемое состояние. Клиент сначала создаёт наблюдения всем активным ботам; затем отправляет один набор `BotAction`.
 
 ```rust,no_run
-use std::time::Duration;
-use arena_core::{Arena, ArenaConfig, Direction, Position};
+use arena_core::{Arena, ArenaError, BotAction, SnakeId};
 
-fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let mut arena = Arena::new(ArenaConfig::default(), 7)?;
-    let id = arena.add_default_snake("Bot", Position::new(8, 8), Direction::Right)?;
-    arena.start()?;
-    let _executed = arena.advance_with(Duration::from_millis(100), |snake_id, observation| {
-        assert_eq!(snake_id, id);
-        observation.own_snake.direction
-    });
-    arena.pause();
-    let observation = arena.observe(id).expect("змейка ещё активна");
-    arena.step(&[arena_core::BotAction { snake_id: id, direction: observation.own_snake.direction }])?;
-    let _view = arena.snapshot();
+fn apply_decisions(
+    arena: &mut Arena,
+    actions: &[BotAction],
+    failed_bots: &[SnakeId],
+) -> Result<(), ArenaError> {
+    arena.step_with_disqualified(actions, failed_bots)?;
     Ok(())
 }
 ```
 
-`advance_with` вызывает callback один раз для каждого активного ID перед каждым фиксированным тиком; все наблюдения этого тика сформированы до мутации арены. `step` работает при `Running` и `Paused`, поэтому клиент может выполнить один шаг во время паузы. `restart()` сохраняет seed, `restart_with_seed(seed)` использует новый.
+`step` принимает действия для одного логического шага. Неизвестный, неактивный или повторный ID возвращает `ArenaError` до мутации. Пропущенная команда и запрещённый разворот заменяются текущим направлением.
 
-## Снимки, результат и события
+`step_with_disqualified` атомарно проверяет список отказавших алгоритмов. Дисквалифицированные змейки отмечаются как `Dead(BotFailure)` в начале фазы применения, а остальные команды проходят обычное одновременное разрешение столкновений. Тела выбывших по ошибке ботов не занимают клетки в этом шаге. Клиент сохраняет подробную runtime-ошибку вне игрового ядра.
 
-- `ArenaSnapshot` содержит размеры, все записи змеек, еду, препятствия, шаг, статус матча, число выживших и `MatchResult`.
-- `SnakeSnapshot` содержит имя, ID, координаты головы/сегментов, направление, длину, очки, съеденную еду, прожитые шаги, статус и причину гибели.
-- `MatchResult` содержит `MatchEndReason`, опционального победителя и итоговые строки участников.
-- `GameEvent` сообщает о запуске/паузе, движениях, поедании/появлении еды, гибели, завершённом шаге и результате матча.
-- События доступны через `pop_event` и `drain_events`; очередь хранит не более 256 последних записей.
+`advance_with_outcomes(delta, callback)` использует тот же фиксированный цикл, что и `advance_with`. Callback вызывается один раз для каждого активного участника перед шагом; возвращённый `Err` приводит к дисквалификации только этого ID, а callback для остальных участников завершается. В паузе callback не вызывается. `step` и `step_with_disqualified` можно использовать для одного ручного тика в паузе.
 
-## Учебные сценарии
+## События, снимки и перезапуск
 
-`training_scenario(TrainingScenarioKind::{DirectPath, ObstacleDetour, SimpleMaze}, seed)` создаёт одиночную арену с фиксированными стартом, препятствиями и едой. Эти сценарии используют `TrainingObjective::EatFood(1)` и отключают завершение матча по правилу «осталась одна змейка».
+- `ArenaSnapshot` содержит копии всех змеек, еду, препятствия, состояние и результат матча.
+- `SnakeSnapshot` содержит имя, ID, координаты, направление, длину, очки, съеденную еду, прожитые шаги и статус.
+- `MatchResult` содержит причину завершения, победителя или ничью и итоговые строки.
+- `drain_events()` извлекает события в порядке возникновения.
+- `restart()` сохраняет seed; `restart_with_seed(seed)` задаёт новый seed.
 
-Учебные условия в текущем API: заданное число шагов, набор очков, число поглощённых объектов еды или достижение координаты. Полный редактор и проверка пользовательского кода не входят в этот этап.
+Для сброса WASM-состояния клиент повторно вызывает `CompiledBot::instantiate`, а не переиспользует прежний `WasmBot`.
 
-## Границы ответственности
+## Разделение готовности
 
-Ядро не читает клавиатуру, не рисует, не хранит результаты на диске и не запускает код бота. Клиент отвечает за получение команд, ботов и Macroquad renderer. Новые публичные поля и варианты enum требуют обновления этого документа и контрактных тестов.
+Реализованы симуляция, встроенные боты, минимальная компиляция одного Rust-файла, ABI v1, локальный Wasmtime runtime и клиентский CLI `--bot`. Полноценный snake-sdk, редактор, компиляция на сервере и сетевые матчи запланированы на последующие этапы.

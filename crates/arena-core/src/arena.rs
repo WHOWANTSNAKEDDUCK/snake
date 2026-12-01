@@ -130,6 +130,10 @@ pub enum ArenaError {
     MatchFinished,
     /// Для ID переданы несколько команд.
     DuplicateAction(SnakeId),
+    /// Участник перечислен в списке дисквалификации более одного раза.
+    DuplicateDisqualification(SnakeId),
+    /// Для того же шага передана команда дисквалифицированному участнику.
+    ActionForDisqualifiedSnake(SnakeId),
     /// ID отсутствует в арене.
     UnknownSnake(SnakeId),
     /// Команда направлена выбывшей змейке.
@@ -144,6 +148,8 @@ impl fmt::Display for ArenaError {
             Self::MatchNotRunning => write!(f, "матч не запущен или приостановлен"),
             Self::MatchFinished => write!(f, "матч уже завершён"),
             Self::DuplicateAction(id) => write!(f, "для змейки {:?} передано несколько действий", id),
+            Self::DuplicateDisqualification(id) => write!(f, "змейка {:?} дважды указана для дисквалификации", id),
+            Self::ActionForDisqualifiedSnake(id) => write!(f, "для дисквалифицированной змейки {:?} передано действие", id),
             Self::UnknownSnake(id) => write!(f, "неизвестный идентификатор змейки {:?}", id),
             Self::InactiveSnake(id) => write!(f, "змейка {:?} уже выбыла", id),
         }
@@ -313,11 +319,37 @@ impl Arena {
 
     /// Выполняет один шаг. При паузе это используется для пошаговой отладки.
     pub fn step(&mut self, actions: &[BotAction]) -> Result<StepReport, ActionError> {
+        self.step_with_disqualified(actions, &[])
+    }
+
+    /// Выполняет один шаг и одновременно исключает ботов, чьё решение завершилось ошибкой.
+    ///
+    /// Проверки всех ID выполняются до мутации. Дисквалифицированные змейки считаются
+    /// выбывшими в начале фазы применения шага; их тела не участвуют в столкновениях этого
+    /// шага. Остальные команды рассчитываются и разрешаются одновременно как обычно.
+    pub fn step_with_disqualified(
+        &mut self,
+        actions: &[BotAction],
+        disqualified: &[SnakeId],
+    ) -> Result<StepReport, ActionError> {
         match self.state {
             MatchState::Ready => return Err(ArenaError::MatchNotRunning),
             MatchState::Finished => return Err(ArenaError::MatchFinished),
             MatchState::Running | MatchState::Paused => {}
         }
+        let mut disqualified_set = BTreeSet::new();
+        for id in disqualified {
+            let Some(snake) = self.snakes.iter().find(|snake| snake.id == *id) else {
+                return Err(ArenaError::UnknownSnake(*id));
+            };
+            if !matches!(&snake.status, SnakeStatus::Alive) {
+                return Err(ArenaError::InactiveSnake(*id));
+            }
+            if !disqualified_set.insert(*id) {
+                return Err(ArenaError::DuplicateDisqualification(*id));
+            }
+        }
+
         let mut submitted = BTreeMap::new();
         for action in actions {
             let Some(snake) = self.snakes.iter().find(|snake| snake.id == action.snake_id) else {
@@ -326,14 +358,21 @@ impl Arena {
             if !matches!(&snake.status, SnakeStatus::Alive) {
                 return Err(ArenaError::InactiveSnake(action.snake_id));
             }
+            if disqualified_set.contains(&action.snake_id) {
+                return Err(ArenaError::ActionForDisqualifiedSnake(action.snake_id));
+            }
             if submitted.insert(action.snake_id, action.direction).is_some() {
                 return Err(ArenaError::DuplicateAction(action.snake_id));
             }
         }
 
         let active_ids = self.active_ids();
+        let moving_ids: Vec<_> = active_ids.iter()
+            .copied()
+            .filter(|id| !disqualified_set.contains(id))
+            .collect();
         let mut planned = BTreeMap::new();
-        for id in &active_ids {
+        for id in &moving_ids {
             let snake = self.snake_by_id(*id).expect("active ID was collected from this arena");
             let requested = submitted.get(id).copied().unwrap_or(snake.direction);
             let direction = if snake.len() > 1 && requested == snake.direction.opposite() {
@@ -346,15 +385,26 @@ impl Arena {
             planned.insert(*id, PlannedMove { target, direction, grows, death: None });
         }
 
-        self.mark_static_and_body_collisions(&active_ids, &mut planned);
-        self.mark_head_collisions(&active_ids, &mut planned);
-        self.mark_head_swaps(&active_ids, &mut planned);
+        self.mark_static_and_body_collisions(&moving_ids, &mut planned);
+        self.mark_head_collisions(&moving_ids, &mut planned);
+        self.mark_head_swaps(&moving_ids, &mut planned);
 
         let mut report = StepReport::default();
         let mut eaten_positions = BTreeSet::new();
         let mut step_events = Vec::new();
         let points_per_food = self.config.points_per_food;
         for id in &active_ids {
+            if !disqualified_set.contains(id) { continue; }
+            let snake = self.snake_by_id_mut(*id).expect("active ID remains in the arena");
+            snake.steps_alive = snake.steps_alive.saturating_add(1);
+            snake.status = SnakeStatus::Dead(DeathReason::BotFailure);
+            report.died.push(*id);
+            step_events.push(GameEvent::SnakeDied {
+                snake_id: *id,
+                reason: DeathReason::BotFailure,
+            });
+        }
+        for id in &moving_ids {
             let movement = planned.get(id).expect("every active snake has a plan").clone();
             let eaten = if movement.death.is_none() && movement.grows {
                 self.food.iter().find(|food| food.position == movement.target).copied()
@@ -416,6 +466,19 @@ impl Arena {
     where
         F: FnMut(SnakeId, &BotObservation) -> Direction,
     {
+        self.advance_with_outcomes(frame_delta, |id, observation| {
+            Ok::<Direction, ()>(decide(id, observation))
+        })
+    }
+
+    /// Продвигает фиксированные шаги; ошибка одного алгоритма дисквалифицирует только его.
+    ///
+    /// Результат callback вычисляется по наблюдению до начала шага. Ошибки callback не
+    /// прерывают расчёт решений остальных активных змей.
+    pub fn advance_with_outcomes<F, E>(&mut self, frame_delta: Duration, mut decide: F) -> usize
+    where
+        F: FnMut(SnakeId, &BotObservation) -> Result<Direction, E>,
+    {
         if self.state != MatchState::Running {
             self.accumulator = Duration::ZERO;
             return 0;
@@ -426,14 +489,17 @@ impl Arena {
         let mut steps = 0;
         while steps < MAX_STEPS_PER_ADVANCE && self.accumulator >= interval {
             let active_ids = self.active_ids();
-            let actions: Vec<_> = active_ids.iter().filter_map(|id| {
-                self.observe(*id).map(|observation| BotAction {
-                    snake_id: *id,
-                    direction: decide(*id, &observation),
-                })
-            }).collect();
+            let mut actions = Vec::with_capacity(active_ids.len());
+            let mut disqualified = Vec::new();
+            for id in &active_ids {
+                let Some(observation) = self.observe(*id) else { continue; };
+                match decide(*id, &observation) {
+                    Ok(direction) => actions.push(BotAction { snake_id: *id, direction }),
+                    Err(_) => disqualified.push(*id),
+                }
+            }
             self.accumulator -= interval;
-            if self.step(&actions).is_err() { break; }
+            if self.step_with_disqualified(&actions, &disqualified).is_err() { break; }
             steps += 1;
             if self.state != MatchState::Running { self.accumulator = Duration::ZERO; break; }
         }

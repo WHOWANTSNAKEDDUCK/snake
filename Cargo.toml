@@ -1,5 +1,5 @@
 [workspace]
 resolver = "2"
-members = ["crates/arena-core", "crates/client"]
-default-members = ["crates/arena-core", "crates/client"]
+members = ["crates/arena-core", "crates/bot-engine", "crates/client"]
+default-members = ["crates/arena-core", "crates/bot-engine", "crates/client"]
 
