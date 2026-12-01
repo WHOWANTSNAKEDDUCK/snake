@@ -1,0 +1,14 @@
+/target/
+**/*.rs.bk
+*.log
+.idea/
+.vscode/
+.serena/
+*.swp
+*.swo
+Thumbs.db
+Desktop.ini
+.env
+.env.*
+!.env.example
+

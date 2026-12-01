@@ -1,0 +1,11 @@
+[package]
+name = "snake-evolution"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.75"
+description = "Модульная игра SNAKE: Evolution с независимым игровым ядром"
+license = "MIT"
+
+[dependencies]
+macroquad = "0.4.14"
+
