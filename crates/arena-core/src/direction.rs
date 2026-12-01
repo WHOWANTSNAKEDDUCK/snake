@@ -12,6 +12,9 @@ pub enum Direction {
 }
 
 impl Direction {
+    /// Все направления в стабильном порядке для детерминированных алгоритмов.
+    pub const ALL: [Self; 4] = [Self::Up, Self::Right, Self::Down, Self::Left];
+
     /// Смещение координат при движении на одну клетку.
     pub const fn delta(self) -> (i32, i32) {
         match self {
@@ -30,6 +33,21 @@ impl Direction {
             Self::Left => Self::Right,
             Self::Right => Self::Left,
         }
+    }
+
+    /// Направление после поворота направо.
+    pub const fn right(self) -> Self {
+        match self {
+            Self::Up => Self::Right,
+            Self::Right => Self::Down,
+            Self::Down => Self::Left,
+            Self::Left => Self::Up,
+        }
+    }
+
+    /// Направление после поворота налево.
+    pub const fn left(self) -> Self {
+        self.right().opposite()
     }
 }
 

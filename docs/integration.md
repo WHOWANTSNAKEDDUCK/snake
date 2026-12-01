@@ -1,90 +1,91 @@
-# Инструкция по интеграции подсистем
+# Интеграция и публичный API
 
-Всё ниже описывает текущие публичные интерфейсы ядра. Библиотека экспортируется как crate `snake_evolution`; читать и изменять внутренности `Game` напрямую нельзя.
+Текущая библиотека называется `arena-core`, имя импорта Rust — `arena_core`. Модули ядра не зависят от Macroquad. Полный состав доступных типов экспортируется из корня crate.
 
-## Участник №1 — архитектура и ядро
+## Создание арены и змейки
 
-Владеет `src/core`, API `src/modes`, `src/lib.rs`, сборочным каркасом и документацией архитектуры. Публичные типы доступны из `snake_evolution::core` и частично из корня crate: `Game`, `GameConfig`, `GameState`, `GameSnapshot`, `GameEvent`, `InputCommand`.
+```rust,no_run
+use arena_core::{Arena, ArenaConfig, Direction, Position};
 
-Создание сессии и обновление:
-
-```rust,ignore
-use std::time::Duration;
-use snake_evolution::{Game, GameConfig};
-use snake_evolution::core::InputCommand;
-
-let mut game = Game::new(GameConfig::default(), 1234)?;
-game.handle_command(InputCommand::Start);
-game.advance(Duration::from_millis(16));
-let snapshot = game.snapshot();
-let score = game.stats().score;
-# Ok::<(), snake_evolution::core::ConfigError>(())
-```
-
-При расширении публичного API сохраняйте закрытые поля состояния и добавляйте тесты на новые контракты.
-
-## Участник №2 — режимы и дополнительные механики
-
-Владеет расширениями в `src/modes` и новыми тестами режимов. Точка интеграции — `Game::new_with_rules(config, seed, rules)` и trait `modes::GameRules`.
-
-```rust,ignore
-use snake_evolution::core::{Board, CollisionKind, GameStats, Position};
-use snake_evolution::modes::{BoundaryResolution, GameRules};
-
-struct WrapRules;
-impl GameRules for WrapRules {
-    fn resolve_boundary(&self, target: Position, board: &Board) -> BoundaryResolution {
-        let x = target.x.rem_euclid(i32::from(board.width()));
-        let y = target.y.rem_euclid(i32::from(board.height()));
-        BoundaryResolution::MoveTo(Position::new(x, y))
-    }
-    fn score_for_food(&self, _food: &snake_evolution::core::Food, configured: u32) -> u32 {
-        configured
-    }
-    fn collision_response(&self, _kind: CollisionKind) -> snake_evolution::modes::CollisionResponse {
-        snake_evolution::modes::CollisionResponse::EndGame
-    }
-    fn movement_interval(&self, base: std::time::Duration, _stats: &GameStats) -> std::time::Duration {
-        base
-    }
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let mut arena = Arena::new(ArenaConfig::default(), 1234)?;
+    let snake_id = arena.add_default_snake(
+        "Greedy Bot",
+        Position::new(8, 8),
+        Direction::Right,
+    )?;
+    arena.start()?;
+    Ok(())
 }
 ```
 
-Для препятствий конфигурация предоставляет `Vec<Position>`. Динамический режим может переопределить `additional_obstacles` и `collision_at`; в методе столкновений можно вызвать `core::collision::detect_collision` и дополнить результат. Новые условия завершения добавляйте через `additional_victory`, `additional_game_over` и `collision_response`. Сбрасывайте временные поля правил через `reset` при перезапуске. Новые виды еды добавляются как варианты `FoodKind` и выбираются через `food_kind`; согласуйте изменение enum с владельцем ядра.
+`ArenaConfig::default()` задаёт поле 40 × 40, начальную длину 4, 10 логических шагов в секунду, лимит матча 1800 шагов, 10 объектов еды, 10 очков за еду и до 8 змеек. Новая арена по умолчанию пуста; участники добавляются через `add_snake`/`add_default_snake` до старта либо перечисляются в `starting_snakes`.
 
-## Участник №3 — графика, анимация и звук
+Для фиксированной расстановки передайте `SnakeConfig`, список `obstacles` и `initial_food` в `ArenaConfig`. `auto_spawn_food = false` отключает дальнейшее заполнение еды. Проверяются размеры, границы, пересечения змей, препятствий и еды, последовательность тела и конфликт стартовых ходов.
 
-Владеет `src/render`, `src/audio`, `assets/textures`, `assets/fonts`, `assets/audio`. Renderer вызывается с неизменяемым `GameSnapshot`; он не изменяет ядро.
+## Наблюдение и одновременные действия
 
-```rust,ignore
-let frame = game.snapshot();
-draw_scene(&frame); // сетка, frame.snake_segments, frame.food, frame.obstacles
-let events = game.drain_events(); // звуковые реакции: FoodEaten, GameOver, Victory и т. п.
+```rust,no_run
+use arena_core::{Arena, ArenaConfig, BotAction, Direction, Position};
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let mut arena = Arena::new(ArenaConfig::default(), 99)?;
+    let id = arena.add_default_snake("Example", Position::new(8, 8), Direction::Right)?;
+    arena.start()?;
+    let observation = arena.observe(id).expect("активная змейка получает наблюдение");
+    let decision = if observation.is_safe(observation.own_snake.direction) {
+        observation.own_snake.direction
+    } else {
+        observation.safe_directions().first().copied().unwrap_or(observation.own_snake.direction)
+    };
+    let _report = arena.step(&[BotAction { snake_id: id, direction: decision }])?;
+    let _snapshot = arena.snapshot();
+    Ok(())
+}
 ```
 
-`previous_snake_segments` соответствует `snake_segments` по индексу; при росте новый конец интерполируется от старого хвоста, после рестарта позиции совпадают. `interpolation_alpha` — доля следующего фиксированного шага. При телепортации renderer может выбрать скачок вместо линейного прохода через всё поле. `FoodKind` позволяет выбирать визуальный вариант. Макроквад используется только в адаптерах, не в `core`.
+`BotObservation` содержит копии собственной змейки, соперников, еды и препятствий, размеры поля, номер шага и `cell_at(Position)`. Вызов `observe` для другой змейки создаёт её индивидуальную точку зрения. Внешний алгоритм не получает ссылку на изменяемое состояние арены.
 
-## Участник №4 — UI, настройки и сохранение
+`step` принимает одно действие на ID. Неизвестный, неактивный или повторный ID возвращает `ArenaError` до любого изменения. Пропущенная команда и запрещённый разворот на 180° при длине больше одного сегмента заменяются текущим направлением.
 
-Владеет `src/ui`, `src/storage`, экранными настройками и файлами результатов. UI отправляет команды `InputCommand`, читает `GameSnapshot`/`GameStats`, события получает через `pop_event` или `drain_events`.
+## Автоматический и пошаговый режимы
 
-```rust,ignore
-use snake_evolution::{Game, core::{Direction, GameConfig, InputCommand}};
-let mut game = Game::new(GameConfig { points_per_food: 10, ..GameConfig::default() }, 99)?;
-game.handle_command(InputCommand::Start);
-game.handle_command(InputCommand::ChangeDirection(Direction::Up));
-let session_view = game.snapshot();
-let result = game.stats(); // score, food_eaten, snake_length, logical_steps, active_time
-# Ok::<(), snake_evolution::core::ConfigError>(())
+```rust,no_run
+use std::time::Duration;
+use arena_core::{Arena, ArenaConfig, Direction, Position};
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let mut arena = Arena::new(ArenaConfig::default(), 7)?;
+    let id = arena.add_default_snake("Bot", Position::new(8, 8), Direction::Right)?;
+    arena.start()?;
+    let _executed = arena.advance_with(Duration::from_millis(100), |snake_id, observation| {
+        assert_eq!(snake_id, id);
+        observation.own_snake.direction
+    });
+    arena.pause();
+    let observation = arena.observe(id).expect("змейка ещё активна");
+    arena.step(&[arena_core::BotAction { snake_id: id, direction: observation.own_snake.direction }])?;
+    let _view = arena.snapshot();
+    Ok(())
+}
 ```
 
-Для изменения настроек создавайте новую конфигурацию и новую сессию; поля активной игры закрыты. Диск и таблицы рекордов ядро не трогает.
+`advance_with` вызывает callback один раз для каждого активного ID перед каждым фиксированным тиком; все наблюдения этого тика сформированы до мутации арены. `step` работает при `Running` и `Paused`, поэтому клиент может выполнить один шаг во время паузы. `restart()` сохраняет seed, `restart_with_seed(seed)` использует новый.
 
-## Общие ограничения интеграции
+## Снимки, результат и события
 
-- Не изменяйте публичные типы без согласования, обновления документации и тестов.
-- Не храните ссылки на внутреннее состояние; снимок является независимой копией.
-- Очередь событий ограничена 256 событиями и отбрасывает старые при переполнении. Потребители должны читать её каждый кадр/цикл.
-- Все обработчики логики работают без графического окна.
-- Физические клавиши сопоставляются с `InputCommand` на уровне приложения.
+- `ArenaSnapshot` содержит размеры, все записи змеек, еду, препятствия, шаг, статус матча, число выживших и `MatchResult`.
+- `SnakeSnapshot` содержит имя, ID, координаты головы/сегментов, направление, длину, очки, съеденную еду, прожитые шаги, статус и причину гибели.
+- `MatchResult` содержит `MatchEndReason`, опционального победителя и итоговые строки участников.
+- `GameEvent` сообщает о запуске/паузе, движениях, поедании/появлении еды, гибели, завершённом шаге и результате матча.
+- События доступны через `pop_event` и `drain_events`; очередь хранит не более 256 последних записей.
 
+## Учебные сценарии
+
+`training_scenario(TrainingScenarioKind::{DirectPath, ObstacleDetour, SimpleMaze}, seed)` создаёт одиночную арену с фиксированными стартом, препятствиями и едой. Эти сценарии используют `TrainingObjective::EatFood(1)` и отключают завершение матча по правилу «осталась одна змейка».
+
+Учебные условия в текущем API: заданное число шагов, набор очков, число поглощённых объектов еды или достижение координаты. Полный редактор и проверка пользовательского кода не входят в этот этап.
+
+## Границы ответственности
+
+Ядро не читает клавиатуру, не рисует, не хранит результаты на диске и не запускает код бота. Клиент отвечает за получение команд, ботов и Macroquad renderer. Новые публичные поля и варианты enum требуют обновления этого документа и контрактных тестов.
