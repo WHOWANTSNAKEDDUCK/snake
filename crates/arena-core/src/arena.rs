@@ -5,26 +5,9 @@ use std::{
 };
 
 use crate::{
-    spawn_food,
-    ArenaConfig,
-    BotObservation,
-    Board,
-    ConfigError,
-    DeathReason,
-    Direction,
-    Food,
-    FoodKind,
-    GameEvent,
-    MatchEndReason,
-    MatchResult,
-    Position,
-    SeededRng,
-    Snake,
-    SnakeConfig,
-    SnakeId,
-    SnakeStatus,
-    Standing,
-    TrainingObjective,
+    spawn_food, ArenaConfig, Board, BotObservation, ConfigError, DeathReason, Direction, Food,
+    FoodKind, GameEvent, MatchEndReason, MatchResult, Position, SeededRng, Snake, SnakeConfig,
+    SnakeId, SnakeStatus, Standing, TrainingObjective,
 };
 
 const MAX_PENDING_EVENTS: usize = 256;
@@ -147,9 +130,17 @@ impl fmt::Display for ArenaError {
             Self::NoParticipants => write!(f, "для запуска арены нужна хотя бы одна змейка"),
             Self::MatchNotRunning => write!(f, "матч не запущен или приостановлен"),
             Self::MatchFinished => write!(f, "матч уже завершён"),
-            Self::DuplicateAction(id) => write!(f, "для змейки {:?} передано несколько действий", id),
-            Self::DuplicateDisqualification(id) => write!(f, "змейка {:?} дважды указана для дисквалификации", id),
-            Self::ActionForDisqualifiedSnake(id) => write!(f, "для дисквалифицированной змейки {:?} передано действие", id),
+            Self::DuplicateAction(id) => {
+                write!(f, "для змейки {:?} передано несколько действий", id)
+            }
+            Self::DuplicateDisqualification(id) => {
+                write!(f, "змейка {:?} дважды указана для дисквалификации", id)
+            }
+            Self::ActionForDisqualifiedSnake(id) => write!(
+                f,
+                "для дисквалифицированной змейки {:?} передано действие",
+                id
+            ),
             Self::UnknownSnake(id) => write!(f, "неизвестный идентификатор змейки {:?}", id),
             Self::InactiveSnake(id) => write!(f, "змейка {:?} уже выбыла", id),
         }
@@ -159,7 +150,9 @@ impl fmt::Display for ArenaError {
 impl std::error::Error for ArenaError {}
 
 impl From<ConfigError> for ArenaError {
-    fn from(value: ConfigError) -> Self { Self::Config(value) }
+    fn from(value: ConfigError) -> Self {
+        Self::Config(value)
+    }
 }
 
 /// Ошибки набора команд. Все проверки выполняются до изменения состояния.
@@ -193,22 +186,31 @@ impl Arena {
     /// Создаёт арену и размещает заданных участников, препятствия и еду.
     pub fn new(config: ArenaConfig, seed: u64) -> Result<Self, ConfigError> {
         config.validate()?;
-        let board = Board::new(config.width, config.height, &config.obstacles).map_err(|error| {
-            match error {
+        let board = Board::new(config.width, config.height, &config.obstacles).map_err(
+            |error| match error {
                 crate::BoardError::InvalidDimensions => ConfigError::InvalidDimensions,
-                crate::BoardError::ObstacleOutOfBounds(position) => ConfigError::ObstacleOutOfBounds(position),
-                crate::BoardError::DuplicateObstacle(position) => ConfigError::DuplicateObstacle(position),
-            }
-        })?;
+                crate::BoardError::ObstacleOutOfBounds(position) => {
+                    ConfigError::ObstacleOutOfBounds(position)
+                }
+                crate::BoardError::DuplicateObstacle(position) => {
+                    ConfigError::DuplicateObstacle(position)
+                }
+            },
+        )?;
         let mut snakes = Vec::with_capacity(config.starting_snakes.len());
         for (index, snake_config) in config.starting_snakes.iter().cloned().enumerate() {
             snakes.push(Snake::from_config(SnakeId(index as u32 + 1), snake_config));
         }
         let next_snake_id = snakes.len() as u32 + 1;
-        let fixed_food: Vec<_> = config.initial_food.iter().copied().map(|position| Food {
-            position,
-            kind: FoodKind::Normal,
-        }).collect();
+        let fixed_food: Vec<_> = config
+            .initial_food
+            .iter()
+            .copied()
+            .map(|position| Food {
+                position,
+                kind: FoodKind::Normal,
+            })
+            .collect();
         let mut arena = Self {
             config,
             seed,
@@ -233,24 +235,40 @@ impl Arena {
     }
 
     /// Возвращает исходную конфигурацию матча.
-    pub fn config(&self) -> &ArenaConfig { &self.config }
+    pub fn config(&self) -> &ArenaConfig {
+        &self.config
+    }
     /// Текущее состояние матча.
-    pub const fn state(&self) -> MatchState { self.state }
+    pub const fn state(&self) -> MatchState {
+        self.state
+    }
     /// Номер последнего завершённого логического шага.
-    pub const fn logical_step(&self) -> u64 { self.logical_step }
+    pub const fn logical_step(&self) -> u64 {
+        self.logical_step
+    }
     /// Seed, использованный для генерации еды и перезапуска.
-    pub const fn seed(&self) -> u64 { self.seed }
+    pub const fn seed(&self) -> u64 {
+        self.seed
+    }
     /// Возвращает участников, включая выбывших, в стабильном порядке ID.
-    pub fn snakes(&self) -> &[Snake] { &self.snakes }
+    pub fn snakes(&self) -> &[Snake] {
+        &self.snakes
+    }
     /// Возвращает еду в стабильном порядке координат.
-    pub fn food(&self) -> &[Food] { &self.food }
+    pub fn food(&self) -> &[Food] {
+        &self.food
+    }
     /// Возвращает завершённый результат, если матч закончен.
-    pub fn result(&self) -> Option<&MatchResult> { self.result.as_ref() }
+    pub fn result(&self) -> Option<&MatchResult> {
+        self.result.as_ref()
+    }
 
     /// Добавляет участника до запуска матча и возвращает его уникальный ID.
     pub fn add_snake(&mut self, snake: SnakeConfig) -> Result<SnakeId, ConfigError> {
         if self.state != MatchState::Ready {
-            return Err(ConfigError::InvalidSnake("змейку можно добавить только до запуска".to_owned()));
+            return Err(ConfigError::InvalidSnake(
+                "змейку можно добавить только до запуска".to_owned(),
+            ));
         }
         if self.snakes.len() >= self.config.max_snakes {
             return Err(ConfigError::TooManyStartingSnakes);
@@ -261,7 +279,8 @@ impl Arena {
 
         let id = SnakeId(self.next_snake_id);
         self.next_snake_id = self.next_snake_id.saturating_add(1);
-        self.food.retain(|food| !snake.segments.contains(&food.position));
+        self.food
+            .retain(|food| !snake.segments.contains(&food.position));
         self.snakes.push(Snake::from_config(id, snake.clone()));
         self.config.starting_snakes.push(snake);
         self.refill_food();
@@ -276,15 +295,23 @@ impl Arena {
         direction: Direction,
     ) -> Result<SnakeId, ConfigError> {
         let snake = SnakeConfig::straight(name, head, self.config.initial_snake_length, direction)
-            .ok_or_else(|| ConfigError::InvalidSnake("начальная длина змейки недопустима".to_owned()))?;
+            .ok_or_else(|| {
+                ConfigError::InvalidSnake("начальная длина змейки недопустима".to_owned())
+            })?;
         self.add_snake(snake)
     }
 
     /// Запускает матч из состояния ожидания.
     pub fn start(&mut self) -> Result<(), ArenaError> {
-        if self.state == MatchState::Finished { return Err(ArenaError::MatchFinished); }
-        if self.state != MatchState::Ready { return Ok(()); }
-        if self.snakes.is_empty() { return Err(ArenaError::NoParticipants); }
+        if self.state == MatchState::Finished {
+            return Err(ArenaError::MatchFinished);
+        }
+        if self.state != MatchState::Ready {
+            return Ok(());
+        }
+        if self.snakes.is_empty() {
+            return Err(ArenaError::NoParticipants);
+        }
         self.state = MatchState::Running;
         self.emit(GameEvent::MatchStarted);
         Ok(())
@@ -292,7 +319,9 @@ impl Arena {
 
     /// Приостанавливает активный матч.
     pub fn pause(&mut self) -> bool {
-        if self.state != MatchState::Running { return false; }
+        if self.state != MatchState::Running {
+            return false;
+        }
         self.state = MatchState::Paused;
         self.accumulator = Duration::ZERO;
         self.emit(GameEvent::MatchPaused);
@@ -301,7 +330,9 @@ impl Arena {
 
     /// Продолжает приостановленный матч.
     pub fn resume(&mut self) -> bool {
-        if self.state != MatchState::Paused { return false; }
+        if self.state != MatchState::Paused {
+            return false;
+        }
         self.state = MatchState::Running;
         self.accumulator = Duration::ZERO;
         self.emit(GameEvent::MatchResumed);
@@ -361,19 +392,25 @@ impl Arena {
             if disqualified_set.contains(&action.snake_id) {
                 return Err(ArenaError::ActionForDisqualifiedSnake(action.snake_id));
             }
-            if submitted.insert(action.snake_id, action.direction).is_some() {
+            if submitted
+                .insert(action.snake_id, action.direction)
+                .is_some()
+            {
                 return Err(ArenaError::DuplicateAction(action.snake_id));
             }
         }
 
         let active_ids = self.active_ids();
-        let moving_ids: Vec<_> = active_ids.iter()
+        let moving_ids: Vec<_> = active_ids
+            .iter()
             .copied()
             .filter(|id| !disqualified_set.contains(id))
             .collect();
         let mut planned = BTreeMap::new();
         for id in &moving_ids {
-            let snake = self.snake_by_id(*id).expect("active ID was collected from this arena");
+            let snake = self
+                .snake_by_id(*id)
+                .expect("active ID was collected from this arena");
             let requested = submitted.get(id).copied().unwrap_or(snake.direction);
             let direction = if snake.len() > 1 && requested == snake.direction.opposite() {
                 snake.direction
@@ -382,7 +419,15 @@ impl Arena {
             };
             let target = snake.head().stepped(direction).unwrap_or(snake.head());
             let grows = self.food.iter().any(|food| food.position == target);
-            planned.insert(*id, PlannedMove { target, direction, grows, death: None });
+            planned.insert(
+                *id,
+                PlannedMove {
+                    target,
+                    direction,
+                    grows,
+                    death: None,
+                },
+            );
         }
 
         self.mark_static_and_body_collisions(&moving_ids, &mut planned);
@@ -394,8 +439,12 @@ impl Arena {
         let mut step_events = Vec::new();
         let points_per_food = self.config.points_per_food;
         for id in &active_ids {
-            if !disqualified_set.contains(id) { continue; }
-            let snake = self.snake_by_id_mut(*id).expect("active ID remains in the arena");
+            if !disqualified_set.contains(id) {
+                continue;
+            }
+            let snake = self
+                .snake_by_id_mut(*id)
+                .expect("active ID remains in the arena");
             snake.steps_alive = snake.steps_alive.saturating_add(1);
             snake.status = SnakeStatus::Dead(DeathReason::BotFailure);
             report.died.push(*id);
@@ -405,19 +454,30 @@ impl Arena {
             });
         }
         for id in &moving_ids {
-            let movement = planned.get(id).expect("every active snake has a plan").clone();
+            let movement = planned
+                .get(id)
+                .expect("every active snake has a plan")
+                .clone();
             let eaten = if movement.death.is_none() && movement.grows {
-                self.food.iter().find(|food| food.position == movement.target).copied()
+                self.food
+                    .iter()
+                    .find(|food| food.position == movement.target)
+                    .copied()
             } else {
                 None
             };
             {
-                let snake = self.snake_by_id_mut(*id).expect("active ID remains in the arena");
+                let snake = self
+                    .snake_by_id_mut(*id)
+                    .expect("active ID remains in the arena");
                 snake.steps_alive = snake.steps_alive.saturating_add(1);
                 if let Some(reason) = movement.death {
                     snake.status = SnakeStatus::Dead(reason.clone());
                     report.died.push(*id);
-                    step_events.push(GameEvent::SnakeDied { snake_id: *id, reason });
+                    step_events.push(GameEvent::SnakeDied {
+                        snake_id: *id,
+                        reason,
+                    });
                 } else {
                     let from = snake.head();
                     snake.move_to(movement.target, movement.direction, movement.grows);
@@ -444,20 +504,27 @@ impl Arena {
                 }
             }
         }
-        for event in step_events { self.emit(event); }
-        self.food.retain(|food| !eaten_positions.contains(&food.position));
+        for event in step_events {
+            self.emit(event);
+        }
+        self.food
+            .retain(|food| !eaten_positions.contains(&food.position));
         self.refill_food();
         self.logical_step = self.logical_step.saturating_add(1);
         report.logical_step = self.logical_step;
         report.survivors = self.active_ids().len();
-        self.emit(GameEvent::StepCompleted { step: self.logical_step });
+        self.emit(GameEvent::StepCompleted {
+            step: self.logical_step,
+        });
         self.update_match_end();
         Ok(report)
     }
 
     /// Выполняет фиксированные шаги по времени. Без callback змейки продолжают движение.
     pub fn advance(&mut self, frame_delta: Duration) -> usize {
-        self.advance_with(frame_delta, |_, observation| observation.own_snake.direction)
+        self.advance_with(frame_delta, |_, observation| {
+            observation.own_snake.direction
+        })
     }
 
     /// Автоматически продвигает матч, получая новое решение каждой змейки перед каждым шагом.
@@ -492,16 +559,29 @@ impl Arena {
             let mut actions = Vec::with_capacity(active_ids.len());
             let mut disqualified = Vec::new();
             for id in &active_ids {
-                let Some(observation) = self.observe(*id) else { continue; };
+                let Some(observation) = self.observe(*id) else {
+                    continue;
+                };
                 match decide(*id, &observation) {
-                    Ok(direction) => actions.push(BotAction { snake_id: *id, direction }),
+                    Ok(direction) => actions.push(BotAction {
+                        snake_id: *id,
+                        direction,
+                    }),
                     Err(_) => disqualified.push(*id),
                 }
             }
             self.accumulator -= interval;
-            if self.step_with_disqualified(&actions, &disqualified).is_err() { break; }
+            if self
+                .step_with_disqualified(&actions, &disqualified)
+                .is_err()
+            {
+                break;
+            }
             steps += 1;
-            if self.state != MatchState::Running { self.accumulator = Duration::ZERO; break; }
+            if self.state != MatchState::Running {
+                self.accumulator = Duration::ZERO;
+                break;
+            }
         }
         steps
     }
@@ -509,7 +589,9 @@ impl Arena {
     /// Создаёт копию состояния для renderer и внешнего интерфейса.
     pub fn snapshot(&self) -> ArenaSnapshot {
         let interval = self.step_interval();
-        let alpha = if interval.is_zero() { 0.0 } else {
+        let alpha = if interval.is_zero() {
+            0.0
+        } else {
             (self.accumulator.as_secs_f64() / interval.as_secs_f64()).clamp(0.0, 1.0) as f32
         };
         let snakes = self.snakes.iter().map(SnakeSnapshot::from).collect();
@@ -531,9 +613,13 @@ impl Arena {
 
     /// Строит индивидуальное read-only наблюдение для активного участника.
     pub fn observe(&self, snake_id: SnakeId) -> Option<BotObservation> {
-        let own_snake = self.snakes.iter().find(|snake| snake.id == snake_id
-            && matches!(&snake.status, SnakeStatus::Alive))?;
-        let mut other_snakes: Vec<_> = self.snakes.iter()
+        let own_snake = self
+            .snakes
+            .iter()
+            .find(|snake| snake.id == snake_id && matches!(&snake.status, SnakeStatus::Alive))?;
+        let mut other_snakes: Vec<_> = self
+            .snakes
+            .iter()
             .filter(|snake| snake.id != snake_id && matches!(&snake.status, SnakeStatus::Alive))
             .map(SnakeSnapshot::from)
             .collect();
@@ -552,15 +638,23 @@ impl Arena {
     }
 
     /// Извлекает одно ожидающее событие.
-    pub fn pop_event(&mut self) -> Option<GameEvent> { self.events.pop_front() }
+    pub fn pop_event(&mut self) -> Option<GameEvent> {
+        self.events.pop_front()
+    }
     /// Извлекает все события в порядке возникновения.
-    pub fn drain_events(&mut self) -> Vec<GameEvent> { self.events.drain(..).collect() }
+    pub fn drain_events(&mut self) -> Vec<GameEvent> {
+        self.events.drain(..).collect()
+    }
     /// Число ожидающих событий.
-    pub fn pending_event_count(&self) -> usize { self.events.len() }
+    pub fn pending_event_count(&self) -> usize {
+        self.events.len()
+    }
 
     /// Завершает матч вручную и сохраняет текущие standings.
     pub fn finish_manually(&mut self) {
-        if self.state == MatchState::Finished { return; }
+        if self.state == MatchState::Finished {
+            return;
+        }
         self.finish(MatchEndReason::Manual, None);
     }
 
@@ -583,7 +677,9 @@ impl Arena {
     }
 
     fn active_ids(&self) -> Vec<SnakeId> {
-        let mut ids: Vec<_> = self.snakes.iter()
+        let mut ids: Vec<_> = self
+            .snakes
+            .iter()
             .filter(|snake| matches!(&snake.status, SnakeStatus::Alive))
             .map(|snake| snake.id)
             .collect();
@@ -606,91 +702,150 @@ impl Arena {
     ) {
         for id in active_ids {
             let target = planned[id].target;
-            let Some(snake) = self.snake_by_id(*id) else { continue; };
+            let Some(snake) = self.snake_by_id(*id) else {
+                continue;
+            };
             if !self.board.contains(target) {
-                planned.get_mut(id).expect("plan exists").death = Some(DeathReason::Wall { position: target });
+                planned.get_mut(id).expect("plan exists").death =
+                    Some(DeathReason::Wall { position: target });
                 continue;
             }
             if self.board.has_obstacle(target) {
-                planned.get_mut(id).expect("plan exists").death = Some(DeathReason::Obstacle { position: target });
+                planned.get_mut(id).expect("plan exists").death =
+                    Some(DeathReason::Obstacle { position: target });
                 continue;
             }
             let movement = &planned[id];
-            let own_hit = snake.segments.iter().enumerate().skip(1).any(|(index, position)| {
-                *position == target && (movement.grows || index + 1 != snake.segments.len())
-            });
+            let own_hit = snake
+                .segments
+                .iter()
+                .enumerate()
+                .skip(1)
+                .any(|(index, position)| {
+                    *position == target && (movement.grows || index + 1 != snake.segments.len())
+                });
             if own_hit {
-                planned.get_mut(id).expect("plan exists").death = Some(DeathReason::OwnBody { position: target });
+                planned.get_mut(id).expect("plan exists").death =
+                    Some(DeathReason::OwnBody { position: target });
                 continue;
             }
             for other_id in active_ids.iter().copied().filter(|other| other != id) {
-                let Some(other) = self.snake_by_id(other_id) else { continue; };
+                let Some(other) = self.snake_by_id(other_id) else {
+                    continue;
+                };
                 let other_grows = planned[&other_id].grows;
-                let body_hit = other.segments.iter().enumerate().skip(1).any(|(index, position)| {
-                    *position == target && (other_grows || index + 1 != other.segments.len())
-                });
+                let body_hit =
+                    other
+                        .segments
+                        .iter()
+                        .enumerate()
+                        .skip(1)
+                        .any(|(index, position)| {
+                            *position == target
+                                && (other_grows || index + 1 != other.segments.len())
+                        });
                 if body_hit {
-                    planned.get_mut(id).expect("plan exists").death = Some(DeathReason::SnakeBody {
-                        position: target,
-                        owner: other_id,
-                    });
+                    planned.get_mut(id).expect("plan exists").death =
+                        Some(DeathReason::SnakeBody {
+                            position: target,
+                            owner: other_id,
+                        });
                     break;
                 }
             }
         }
     }
 
-    fn mark_head_collisions(&self, active_ids: &[SnakeId], planned: &mut BTreeMap<SnakeId, PlannedMove>) {
+    fn mark_head_collisions(
+        &self,
+        active_ids: &[SnakeId],
+        planned: &mut BTreeMap<SnakeId, PlannedMove>,
+    ) {
         let mut targets: BTreeMap<Position, Vec<SnakeId>> = BTreeMap::new();
         for id in active_ids {
             targets.entry(planned[id].target).or_default().push(*id);
         }
         for (position, ids) in targets.into_iter().filter(|(_, ids)| ids.len() > 1) {
-            let max_length = ids.iter().filter_map(|id| self.snake_by_id(*id).map(Snake::len)).max().unwrap_or(0);
-            let leaders: Vec<_> = ids.iter().copied().filter(|id| {
-                self.snake_by_id(*id).is_some_and(|snake| snake.len() == max_length)
-            }).collect();
+            let max_length = ids
+                .iter()
+                .filter_map(|id| self.snake_by_id(*id).map(Snake::len))
+                .max()
+                .unwrap_or(0);
+            let leaders: Vec<_> = ids
+                .iter()
+                .copied()
+                .filter(|id| {
+                    self.snake_by_id(*id)
+                        .is_some_and(|snake| snake.len() == max_length)
+                })
+                .collect();
             if leaders.len() != 1 {
                 for id in ids {
-                    planned.get_mut(&id).expect("plan exists").death.get_or_insert(
-                        DeathReason::HeadCollision { position },
-                    );
+                    planned
+                        .get_mut(&id)
+                        .expect("plan exists")
+                        .death
+                        .get_or_insert(DeathReason::HeadCollision { position });
                 }
             } else {
                 let winner = leaders[0];
                 for id in ids.into_iter().filter(|id| *id != winner) {
-                    planned.get_mut(&id).expect("plan exists").death.get_or_insert(
-                        DeathReason::HeadCollision { position },
-                    );
+                    planned
+                        .get_mut(&id)
+                        .expect("plan exists")
+                        .death
+                        .get_or_insert(DeathReason::HeadCollision { position });
                 }
             }
         }
     }
 
-    fn mark_head_swaps(&self, active_ids: &[SnakeId], planned: &mut BTreeMap<SnakeId, PlannedMove>) {
+    fn mark_head_swaps(
+        &self,
+        active_ids: &[SnakeId],
+        planned: &mut BTreeMap<SnakeId, PlannedMove>,
+    ) {
         for (index, left_id) in active_ids.iter().enumerate() {
             for right_id in active_ids.iter().skip(index + 1) {
-                let (Some(left), Some(right)) = (self.snake_by_id(*left_id), self.snake_by_id(*right_id)) else { continue; };
-                if planned[left_id].target == right.head() && planned[right_id].target == left.head() {
-                    planned.get_mut(left_id).expect("plan exists").death.get_or_insert(
-                        DeathReason::HeadSwap { other: *right_id },
-                    );
-                    planned.get_mut(right_id).expect("plan exists").death.get_or_insert(
-                        DeathReason::HeadSwap { other: *left_id },
-                    );
+                let (Some(left), Some(right)) =
+                    (self.snake_by_id(*left_id), self.snake_by_id(*right_id))
+                else {
+                    continue;
+                };
+                if planned[left_id].target == right.head()
+                    && planned[right_id].target == left.head()
+                {
+                    planned
+                        .get_mut(left_id)
+                        .expect("plan exists")
+                        .death
+                        .get_or_insert(DeathReason::HeadSwap { other: *right_id });
+                    planned
+                        .get_mut(right_id)
+                        .expect("plan exists")
+                        .death
+                        .get_or_insert(DeathReason::HeadSwap { other: *left_id });
                 }
             }
         }
     }
 
     fn refill_food(&mut self) {
-        if !self.config.auto_spawn_food { return; }
+        if !self.config.auto_spawn_food {
+            return;
+        }
         while self.food.len() < self.config.food_count {
             let mut occupied: HashSet<_> = self.food.iter().map(|food| food.position).collect();
-        for snake in self.snakes.iter().filter(|snake| matches!(&snake.status, SnakeStatus::Alive)) {
+            for snake in self
+                .snakes
+                .iter()
+                .filter(|snake| matches!(&snake.status, SnakeStatus::Alive))
+            {
                 occupied.extend(snake.segments.iter().copied());
             }
-            let Some(food) = spawn_food(&self.board, &occupied, &mut self.rng) else { break; };
+            let Some(food) = spawn_food(&self.board, &occupied, &mut self.rng) else {
+                break;
+            };
             self.food.push(food);
             self.emit(GameEvent::FoodSpawned(food));
         }
@@ -719,45 +874,74 @@ impl Arena {
     fn objective_winner(&self, alive: &[SnakeId]) -> Option<Option<SnakeId>> {
         let objective = self.config.training_objective.as_ref()?;
         if let TrainingObjective::Steps(limit) = objective {
-            if self.logical_step < *limit { return None; }
+            if self.logical_step < *limit {
+                return None;
+            }
             return Some(self.best_ranked(alive));
         }
-        let qualified: Vec<_> = alive.iter().copied().filter(|id| {
-            let Some(snake) = self.snake_by_id(*id) else { return false; };
-            match objective {
-                TrainingObjective::ScoreAtLeast(score) => snake.score >= *score,
-                TrainingObjective::EatFood(count) => snake.food_eaten >= *count,
-                TrainingObjective::Reach(position) => snake.head() == *position,
-                TrainingObjective::Steps(_) => false,
-            }
-        }).collect();
-        if qualified.is_empty() { None } else { Some(self.best_ranked(&qualified)) }
+        let qualified: Vec<_> = alive
+            .iter()
+            .copied()
+            .filter(|id| {
+                let Some(snake) = self.snake_by_id(*id) else {
+                    return false;
+                };
+                match objective {
+                    TrainingObjective::ScoreAtLeast(score) => snake.score >= *score,
+                    TrainingObjective::EatFood(count) => snake.food_eaten >= *count,
+                    TrainingObjective::Reach(position) => snake.head() == *position,
+                    TrainingObjective::Steps(_) => false,
+                }
+            })
+            .collect();
+        if qualified.is_empty() {
+            None
+        } else {
+            Some(self.best_ranked(&qualified))
+        }
     }
 
     fn best_ranked(&self, candidates: &[SnakeId]) -> Option<SnakeId> {
-        let best = candidates.iter().filter_map(|id| self.snake_by_id(*id))
+        let best = candidates
+            .iter()
+            .filter_map(|id| self.snake_by_id(*id))
             .max_by_key(|snake| (snake.score, snake.len()))?;
-        let tied = candidates.iter().filter_map(|id| self.snake_by_id(*id))
-            .filter(|snake| (snake.score, snake.len()) == (best.score, best.len())).count();
+        let tied = candidates
+            .iter()
+            .filter_map(|id| self.snake_by_id(*id))
+            .filter(|snake| (snake.score, snake.len()) == (best.score, best.len()))
+            .count();
         (tied == 1).then_some(best.id)
     }
 
     fn finish(&mut self, reason: MatchEndReason, winner: Option<SnakeId>) {
-        if self.state == MatchState::Finished { return; }
+        if self.state == MatchState::Finished {
+            return;
+        }
         let resolved_winner = match reason {
             MatchEndReason::OneSurvivor | MatchEndReason::ObjectiveCompleted => winner,
             MatchEndReason::AllEliminated => None,
-            MatchEndReason::StepLimit | MatchEndReason::Manual => self.best_ranked(&self.active_ids()),
+            MatchEndReason::StepLimit | MatchEndReason::Manual => {
+                self.best_ranked(&self.active_ids())
+            }
         };
-        let mut final_standings: Vec<_> = self.snakes.iter().map(|snake| Standing {
-            snake_id: snake.id,
-            name: snake.name.clone(),
-            score: snake.score,
-            length: snake.len(),
-            alive: matches!(&snake.status, SnakeStatus::Alive),
-        }).collect();
+        let mut final_standings: Vec<_> = self
+            .snakes
+            .iter()
+            .map(|snake| Standing {
+                snake_id: snake.id,
+                name: snake.name.clone(),
+                score: snake.score,
+                length: snake.len(),
+                alive: matches!(&snake.status, SnakeStatus::Alive),
+            })
+            .collect();
         final_standings.sort_by_key(|standing| standing.snake_id);
-        let result = MatchResult { reason, winner: resolved_winner, final_standings };
+        let result = MatchResult {
+            reason,
+            winner: resolved_winner,
+            final_standings,
+        };
         self.state = MatchState::Finished;
         self.accumulator = Duration::ZERO;
         self.result = Some(result.clone());
@@ -765,7 +949,9 @@ impl Arena {
     }
 
     fn emit(&mut self, event: GameEvent) {
-        if self.events.len() == MAX_PENDING_EVENTS { self.events.pop_front(); }
+        if self.events.len() == MAX_PENDING_EVENTS {
+            self.events.pop_front();
+        }
         self.events.push_back(event);
     }
 }

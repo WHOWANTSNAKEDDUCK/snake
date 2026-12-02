@@ -50,17 +50,34 @@ impl BotObservation {
         {
             return CellState::OutOfBounds;
         }
-        if self.obstacles.contains(&position) { return CellState::Obstacle; }
-        if self.food.iter().any(|food| food.position == position) { return CellState::Food; }
-        if self.own_snake.segments.first() == Some(&position) { return CellState::OwnHead; }
-        if self.own_snake.segments.iter().skip(1).any(|segment| *segment == position) {
+        if self.obstacles.contains(&position) {
+            return CellState::Obstacle;
+        }
+        if self.food.iter().any(|food| food.position == position) {
+            return CellState::Food;
+        }
+        if self.own_snake.segments.first() == Some(&position) {
+            return CellState::OwnHead;
+        }
+        if self
+            .own_snake
+            .segments
+            .iter()
+            .skip(1)
+            .any(|segment| *segment == position)
+        {
             return CellState::OwnBody;
         }
         for snake in &self.other_snakes {
             if snake.segments.first() == Some(&position) {
                 return CellState::OtherSnakeHead(snake.id);
             }
-            if snake.segments.iter().skip(1).any(|segment| *segment == position) {
+            if snake
+                .segments
+                .iter()
+                .skip(1)
+                .any(|segment| *segment == position)
+            {
                 return CellState::OtherSnakeBody(snake.id);
             }
         }
@@ -73,12 +90,17 @@ impl BotObservation {
         if self.own_snake.length > 1 && direction == self.own_snake.direction.opposite() {
             return false;
         }
-        let Some(target) = self.own_snake.head.stepped(direction) else { return false; };
+        let Some(target) = self.own_snake.head.stepped(direction) else {
+            return false;
+        };
         matches!(self.cell_at(target), CellState::Empty | CellState::Food)
     }
 
     /// Возвращает направления, безопасные по текущему видимому состоянию.
     pub fn safe_directions(&self) -> Vec<Direction> {
-        Direction::ALL.into_iter().filter(|direction| self.is_safe(*direction)).collect()
+        Direction::ALL
+            .into_iter()
+            .filter(|direction| self.is_safe(*direction))
+            .collect()
     }
 }

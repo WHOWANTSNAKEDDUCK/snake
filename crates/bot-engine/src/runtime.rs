@@ -1,10 +1,10 @@
 use arena_core::BotObservation;
 use wasmtime::{
-    Config, Engine, ExternType, FuncType, Instance, Module, Store, StoreLimits,
-    StoreLimitsBuilder, Trap, TypedFunc, ValType,
+    Config, Engine, ExternType, FuncType, Instance, Module, Store, StoreLimits, StoreLimitsBuilder,
+    Trap, TypedFunc, ValType,
 };
 
-use crate::{abi::direction_from_abi, BotDecision, BotError, BotInput, BotLimits, ABI_VERSION};
+use crate::{ABI_VERSION, BotDecision, BotError, BotInput, BotLimits, abi::direction_from_abi};
 
 /// Конфигурация Wasmtime и загрузчик проверенных WASM-модулей.
 #[derive(Clone)]
@@ -39,11 +39,14 @@ struct StoreData {
 impl BotEngine {
     /// Создаёт Wasmtime Engine с фиксированным стеком и включённым fuel.
     pub fn new(limits: BotLimits) -> Result<Self, BotError> {
-        if !limits.validate() { return Err(BotError::InvalidLimits); }
+        if !limits.validate() {
+            return Err(BotError::InvalidLimits);
+        }
         let mut config = Config::new();
         config.consume_fuel(true);
         config.max_wasm_stack(limits.max_wasm_stack_bytes);
-        let engine = Engine::new(&config).map_err(|error| BotError::RuntimeTrap(error.to_string()))?;
+        let engine =
+            Engine::new(&config).map_err(|error| BotError::RuntimeTrap(error.to_string()))?;
         Ok(Self { engine, limits })
     }
 
@@ -67,7 +70,7 @@ impl BotEngine {
         validate_function(
             &module,
             "decide",
-            &[ValType::I32; 6],
+            &[const { ValType::I32 }; 6],
             &[ValType::I32],
         )?;
         Ok(CompiledBot {
@@ -81,7 +84,11 @@ impl BotEngine {
 impl CompiledBot {
     /// Создаёт новое изолированное состояние модуля для участника или нового матча.
     pub fn instantiate(&self) -> Result<WasmBot, BotError> {
-        WasmBot::instantiate(self.engine.clone(), self.module.clone(), self.limits.clone())
+        WasmBot::instantiate(
+            self.engine.clone(),
+            self.module.clone(),
+            self.limits.clone(),
+        )
     }
 }
 
@@ -95,29 +102,49 @@ impl WasmBot {
             .memories(1)
             .trap_on_grow_failure(true)
             .build();
-        let mut store = Store::new(&engine, StoreData { limits: store_limits });
+        let mut store = Store::new(
+            &engine,
+            StoreData {
+                limits: store_limits,
+            },
+        );
         store.limiter(|data| &mut data.limits);
-        store.set_fuel(limits.fuel_per_call).map_err(|error| {
-            map_runtime_error(error, limits.fuel_per_call)
-        })?;
+        store
+            .set_fuel(limits.fuel_per_call)
+            .map_err(|error| map_runtime_error(error, limits.fuel_per_call))?;
         let instance = Instance::new(&mut store, &module, &[])
             .map_err(|error| map_runtime_error(error, limits.fuel_per_call))?;
-        let abi_version = instance.get_typed_func::<(), i32>(&mut store, "abi_version")
-            .map_err(|_| BotError::InvalidFunctionSignature { name: "abi_version" })?;
+        let abi_version = instance
+            .get_typed_func::<(), i32>(&mut store, "abi_version")
+            .map_err(|_| BotError::InvalidFunctionSignature {
+                name: "abi_version",
+            })?;
         let decide = instance
             .get_typed_func::<(i32, i32, i32, i32, i32, i32), i32>(&mut store, "decide")
             .map_err(|_| BotError::InvalidFunctionSignature { name: "decide" })?;
 
-        store.set_fuel(limits.fuel_per_call).map_err(|error| {
-            map_runtime_error(error, limits.fuel_per_call)
-        })?;
-        let found = abi_version.call(&mut store, ())
+        store
+            .set_fuel(limits.fuel_per_call)
+            .map_err(|error| map_runtime_error(error, limits.fuel_per_call))?;
+        let found = abi_version
+            .call(&mut store, ())
             .map_err(|error| map_runtime_error(error, limits.fuel_per_call))?;
         if found != ABI_VERSION {
-            return Err(BotError::UnsupportedAbiVersion { found, expected: ABI_VERSION });
+            return Err(BotError::UnsupportedAbiVersion {
+                found,
+                expected: ABI_VERSION,
+            });
         }
 
-        Ok(Self { store, abi_version: found, decide, limits, attempted_calls: 0, successful_calls: 0, poisoned: None })
+        Ok(Self {
+            store,
+            abi_version: found,
+            decide,
+            limits,
+            attempted_calls: 0,
+            successful_calls: 0,
+            poisoned: None,
+        })
     }
 
     /// Вызывает пользовательский алгоритм один раз с фиксированным fuel-бюджетом.
@@ -126,7 +153,8 @@ impl WasmBot {
             return Err(BotError::PoisonedInstance(reason.clone()));
         }
         input.validate()?;
-        self.store.set_fuel(self.limits.fuel_per_call)
+        self.store
+            .set_fuel(self.limits.fuel_per_call)
             .map_err(|error| map_runtime_error(error, self.limits.fuel_per_call))?;
         self.attempted_calls = self.attempted_calls.saturating_add(1);
         let result = self.decide.call(
@@ -166,7 +194,10 @@ impl WasmBot {
             return Err(error);
         }
         self.successful_calls = self.successful_calls.saturating_add(1);
-        Ok(BotDecision { direction, successful_calls: self.successful_calls })
+        Ok(BotDecision {
+            direction,
+            successful_calls: self.successful_calls,
+        })
     }
 
     /// Строит ABI-ввод из копии наблюдения и вызывает алгоритм.
@@ -178,16 +209,24 @@ impl WasmBot {
     }
 
     /// Число успешных вызовов решения, включая повторные тики.
-    pub const fn successful_calls(&self) -> u64 { self.successful_calls }
+    pub const fn successful_calls(&self) -> u64 {
+        self.successful_calls
+    }
 
     /// Число попыток вызвать экспорт `decide`, включая вызовы с trap или неверным ответом.
-    pub const fn calls(&self) -> u64 { self.attempted_calls }
+    pub const fn calls(&self) -> u64 {
+        self.attempted_calls
+    }
 
     /// Информация о последней ошибке, после которой экземпляр отключён.
-    pub fn failure(&self) -> Option<&str> { self.poisoned.as_deref() }
+    pub fn failure(&self) -> Option<&str> {
+        self.poisoned.as_deref()
+    }
 
     /// Возвращает версию ABI, проверенную при создании изолированного экземпляра.
-    pub const fn abi_version(&self) -> i32 { self.abi_version }
+    pub const fn abi_version(&self) -> i32 {
+        self.abi_version
+    }
 }
 
 fn validate_function(
@@ -196,7 +235,9 @@ fn validate_function(
     expected_params: &[ValType],
     expected_results: &[ValType],
 ) -> Result<(), BotError> {
-    let export = module.exports().find(|export| export.name() == name)
+    let export = module
+        .exports()
+        .find(|export| export.name() == name)
         .ok_or(BotError::MissingExport(name))?;
     let ExternType::Func(function) = export.ty() else {
         return Err(BotError::InvalidFunctionSignature { name });
@@ -214,7 +255,15 @@ fn func_type_matches(
 ) -> bool {
     let params: Vec<_> = function.params().collect();
     let results: Vec<_> = function.results().collect();
-    params.as_slice() == expected_params && results.as_slice() == expected_results
+    val_types_equal(&params, expected_params) && val_types_equal(&results, expected_results)
+}
+
+fn val_types_equal(actual: &[ValType], expected: &[ValType]) -> bool {
+    actual.len() == expected.len()
+        && actual
+            .iter()
+            .zip(expected)
+            .all(|(actual, expected)| ValType::eq(actual, expected))
 }
 
 fn map_runtime_error(error: wasmtime::Error, fuel_limit: u64) -> BotError {
@@ -223,12 +272,22 @@ fn map_runtime_error(error: wasmtime::Error, fuel_limit: u64) -> BotError {
     }
     let message = error.to_string();
     let lower = message.to_ascii_lowercase();
-    if lower.contains("memory") && (lower.contains("limit") || lower.contains("grow") || lower.contains("size") || lower.contains("maximum")) {
+    if lower.contains("memory")
+        && (lower.contains("limit")
+            || lower.contains("grow")
+            || lower.contains("size")
+            || lower.contains("maximum"))
+    {
         BotError::MemoryLimitExceeded(message)
-    } else if lower.contains("table") && (lower.contains("limit") || lower.contains("grow") || lower.contains("size") || lower.contains("element") || lower.contains("maximum")) {
+    } else if lower.contains("table")
+        && (lower.contains("limit")
+            || lower.contains("grow")
+            || lower.contains("size")
+            || lower.contains("element")
+            || lower.contains("maximum"))
+    {
         BotError::TableLimitExceeded(message)
     } else {
         BotError::RuntimeTrap(message)
     }
 }
-

@@ -10,13 +10,26 @@ pub enum GameEvent {
     /// Матч продолжен.
     MatchResumed,
     /// Живая змейка переместилась на одну клетку.
-    SnakeMoved { snake_id: SnakeId, from: Position, to: Position, direction: Direction },
+    SnakeMoved {
+        snake_id: SnakeId,
+        from: Position,
+        to: Position,
+        direction: Direction,
+    },
     /// Живая змейка поглотила еду и получила очки.
-    FoodEaten { snake_id: SnakeId, food: Food, points: u32, total_score: u32 },
+    FoodEaten {
+        snake_id: SnakeId,
+        food: Food,
+        points: u32,
+        total_score: u32,
+    },
     /// На арене появилась еда.
     FoodSpawned(Food),
     /// Участник выбыл.
-    SnakeDied { snake_id: SnakeId, reason: DeathReason },
+    SnakeDied {
+        snake_id: SnakeId,
+        reason: DeathReason,
+    },
     /// Все действия очередного тика разрешены.
     StepCompleted { step: u64 },
     /// Матч завершился и зафиксирован результат.

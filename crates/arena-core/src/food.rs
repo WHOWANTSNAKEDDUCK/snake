@@ -26,10 +26,14 @@ pub trait RandomSource {
 
 /// Компактный детерминированный генератор, инициализируемый seed.
 #[derive(Clone, Debug)]
-pub struct SeededRng { state: u64 }
+pub struct SeededRng {
+    state: u64,
+}
 
 impl SeededRng {
-    pub const fn new(seed: u64) -> Self { Self { state: seed } }
+    pub const fn new(seed: u64) -> Self {
+        Self { state: seed }
+    }
 }
 
 impl RandomSource for SeededRng {
@@ -48,11 +52,16 @@ pub fn spawn_food<R: RandomSource>(
     occupied: &HashSet<Position>,
     rng: &mut R,
 ) -> Option<Food> {
-    let free: Vec<_> = board.all_positions()
+    let free: Vec<_> = board
+        .all_positions()
         .filter(|position| board.is_free(*position, occupied))
         .collect();
-    if free.is_empty() { return None; }
+    if free.is_empty() {
+        return None;
+    }
     let index = (rng.next_u64() % free.len() as u64) as usize;
-    Some(Food { position: free[index], kind: FoodKind::Normal })
+    Some(Food {
+        position: free[index],
+        kind: FoodKind::Normal,
+    })
 }
-

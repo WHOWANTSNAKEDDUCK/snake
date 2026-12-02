@@ -50,4 +50,3 @@ impl Direction {
         self.right().opposite()
     }
 }
-

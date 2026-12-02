@@ -25,7 +25,11 @@ pub fn training_scenario(kind: TrainingScenarioKind, seed: u64) -> Result<Arena,
         TrainingScenarioKind::ObstacleDetour => (
             14,
             11,
-            vec![Position::new(5, 5), Position::new(5, 4), Position::new(5, 6)],
+            vec![
+                Position::new(5, 5),
+                Position::new(5, 4),
+                Position::new(5, 6),
+            ],
             vec![Position::new(10, 5)],
             SnakeConfig::straight("Ученик", Position::new(3, 5), 3, crate::Direction::Right)
                 .expect("valid fixed scenario"),
@@ -33,7 +37,9 @@ pub fn training_scenario(kind: TrainingScenarioKind, seed: u64) -> Result<Arena,
         TrainingScenarioKind::SimpleMaze => (
             16,
             12,
-            (1..11).filter(|y| *y != 9).map(|y| Position::new(5, y))
+            (1..11)
+                .filter(|y| *y != 9)
+                .map(|y| Position::new(5, y))
                 .chain((1..11).filter(|y| *y != 2).map(|y| Position::new(10, y)))
                 .collect(),
             vec![Position::new(13, 5)],

@@ -23,7 +23,10 @@ pub struct CompilerConfig {
 
 impl Default for CompilerConfig {
     fn default() -> Self {
-        Self { rustc: PathBuf::from("rustc"), limits: BotLimits::default() }
+        Self {
+            rustc: PathBuf::from("rustc"),
+            limits: BotLimits::default(),
+        }
     }
 }
 
@@ -47,25 +50,35 @@ pub struct BotCompiler {
 }
 
 impl Default for BotCompiler {
-    fn default() -> Self { Self::new(CompilerConfig::default()) }
+    fn default() -> Self {
+        Self::new(CompilerConfig::default())
+    }
 }
 
 impl BotCompiler {
     /// Создаёт компилятор с явно заданными лимитами и путём rustc.
-    pub fn new(config: CompilerConfig) -> Self { Self { config } }
+    pub fn new(config: CompilerConfig) -> Self {
+        Self { config }
+    }
 
     /// Возвращает конфигурацию, чтобы клиент мог показать действующие ограничения.
-    pub fn config(&self) -> &CompilerConfig { &self.config }
+    pub fn config(&self) -> &CompilerConfig {
+        &self.config
+    }
 
     /// Проверяет доступность rustc и установленной wasm-цели до открытия клиента.
     pub fn check_environment(&self) -> Result<(), BotError> {
-        if !self.config.limits.validate() { return Err(BotError::InvalidLimits); }
+        if !self.config.limits.validate() {
+            return Err(BotError::InvalidLimits);
+        }
         self.check_rustc_and_target()
     }
 
     /// Компилирует файл, предварительно ограничивая объём его чтения.
     pub fn compile_file(&self, path: impl AsRef<Path>) -> Result<CompilationResult, BotError> {
-        if !self.config.limits.validate() { return Err(BotError::InvalidLimits); }
+        if !self.config.limits.validate() {
+            return Err(BotError::InvalidLimits);
+        }
         let path = path.as_ref();
         let file = File::open(path).map_err(|source| BotError::Io {
             operation: "открытие исходного файла",
@@ -73,20 +86,26 @@ impl BotCompiler {
         })?;
         let limit = self.config.limits.max_source_bytes.saturating_add(1) as u64;
         let mut source = Vec::new();
-        file.take(limit).read_to_end(&mut source).map_err(|source| BotError::Io {
-            operation: "чтение исходного файла",
-            source,
-        })?;
+        file.take(limit)
+            .read_to_end(&mut source)
+            .map_err(|source| BotError::Io {
+                operation: "чтение исходного файла",
+                source,
+            })?;
         if source.len() > self.config.limits.max_source_bytes {
             return Err(BotError::SourceTooLarge {
                 actual: source.len(),
                 maximum: self.config.limits.max_source_bytes,
             });
         }
-        let source = String::from_utf8(source).map_err(|error| BotError::InvalidSourceEncoding {
-            message: error.to_string(),
-        })?;
-        let name = path.file_name().and_then(|name| name.to_str()).unwrap_or("bot.rs");
+        let source =
+            String::from_utf8(source).map_err(|error| BotError::InvalidSourceEncoding {
+                message: error.to_string(),
+            })?;
+        let name = path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or("bot.rs");
         self.compile_source(name, &source)
     }
 
@@ -96,7 +115,9 @@ impl BotCompiler {
         source_name: &str,
         source: &str,
     ) -> Result<CompilationResult, BotError> {
-        if !self.config.limits.validate() { return Err(BotError::InvalidLimits); }
+        if !self.config.limits.validate() {
+            return Err(BotError::InvalidLimits);
+        }
         if source.len() > self.config.limits.max_source_bytes {
             return Err(BotError::SourceTooLarge {
                 actual: source.len(),
@@ -108,7 +129,10 @@ impl BotCompiler {
         let temp_dir = tempfile::Builder::new()
             .prefix("rust-arena-bot-")
             .tempdir()
-            .map_err(|source| BotError::Io { operation: "создание временного каталога", source })?;
+            .map_err(|source| BotError::Io {
+                operation: "создание временного каталога",
+                source,
+            })?;
         let source_path = temp_dir.path().join("bot.rs");
         let output_path = temp_dir.path().join("bot.wasm");
         fs::write(&source_path, source).map_err(|source| BotError::Io {
@@ -134,10 +158,12 @@ impl BotCompiler {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
 
-        let mut child = command.spawn().map_err(|source| BotError::RustCompilerNotFound {
-            path: self.config.rustc.clone(),
-            message: source.to_string(),
-        })?;
+        let mut child = command
+            .spawn()
+            .map_err(|source| BotError::RustCompilerNotFound {
+                path: self.config.rustc.clone(),
+                message: source.to_string(),
+            })?;
         let max_output = self.config.limits.max_compiler_output_bytes;
         let stdout = child.stdout.take().expect("stdout was piped");
         let stderr = child.stderr.take().expect("stderr was piped");
@@ -165,7 +191,10 @@ impl BotCompiler {
                 Err(source) => {
                     let _ = child.kill();
                     let _ = child.wait();
-                    return Err(BotError::Io { operation: "ожидание rustc", source });
+                    return Err(BotError::Io {
+                        operation: "ожидание rustc",
+                        source,
+                    });
                 }
             }
         };
@@ -185,15 +214,22 @@ impl BotCompiler {
                 operation: "чтение вывода rustc",
                 source,
             })?;
-            if is_stdout { stdout_bytes = bytes; } else { stderr_bytes = bytes; }
+            if is_stdout {
+                stdout_bytes = bytes;
+            } else {
+                stderr_bytes = bytes;
+            }
         }
         let stdout_text = String::from_utf8_lossy(&stdout_bytes).into_owned();
         let stderr_text = String::from_utf8_lossy(&stderr_bytes).into_owned();
         let mut diagnostics = parse_diagnostics(&stderr_text);
         for diagnostic in &mut diagnostics {
-            let is_temp_source = diagnostic.file.as_deref()
+            let is_temp_source = diagnostic
+                .file
+                .as_deref()
                 .and_then(|file| Path::new(file).file_name())
-                .and_then(|name| name.to_str()) == Some("bot.rs");
+                .and_then(|name| name.to_str())
+                == Some("bot.rs");
             if is_temp_source {
                 diagnostic.file = Some(source_name.to_owned());
             }
@@ -205,7 +241,11 @@ impl BotCompiler {
             });
         };
         if !status.success() {
-            return Err(BotError::compilation_failed(diagnostics, stdout_text, stderr_text));
+            return Err(BotError::compilation_failed(
+                diagnostics,
+                stdout_text,
+                stderr_text,
+            ));
         }
 
         let metadata = fs::metadata(&output_path).map_err(|source| BotError::Io {
@@ -248,8 +288,10 @@ impl BotCompiler {
             });
         }
         let version_text = String::from_utf8_lossy(&version.stdout).trim().to_owned();
-        if version_text.contains("-nightly") || version_text.contains("-beta")
-            || version_text.contains(" nightly") || version_text.contains(" beta")
+        if version_text.contains("-nightly")
+            || version_text.contains("-beta")
+            || version_text.contains(" nightly")
+            || version_text.contains(" beta")
         {
             return Err(BotError::UnsupportedRustChannel(version_text));
         }
@@ -263,9 +305,13 @@ impl BotCompiler {
                 path: self.config.rustc.clone(),
                 message: source.to_string(),
             })?;
-        let libdir = String::from_utf8_lossy(&target_libdir.stdout).trim().to_owned();
+        let libdir = String::from_utf8_lossy(&target_libdir.stdout)
+            .trim()
+            .to_owned();
         if !target_libdir.status.success() || libdir.is_empty() || !Path::new(&libdir).is_dir() {
-            return Err(BotError::WasmTargetMissing { rustc: self.config.rustc.clone() });
+            return Err(BotError::WasmTargetMissing {
+                rustc: self.config.rustc.clone(),
+            });
         }
         Ok(())
     }
@@ -276,7 +322,9 @@ fn read_capped(mut reader: impl Read, maximum: usize) -> io::Result<Vec<u8>> {
     let mut buffer = [0_u8; 8192];
     loop {
         let count = reader.read(&mut buffer)?;
-        if count == 0 { break; }
+        if count == 0 {
+            break;
+        }
         let remaining = maximum.saturating_sub(retained.len());
         retained.extend_from_slice(&buffer[..count.min(remaining)]);
     }
@@ -284,11 +332,19 @@ fn read_capped(mut reader: impl Read, maximum: usize) -> io::Result<Vec<u8>> {
 }
 
 fn parse_diagnostics(stderr: &str) -> Vec<CompilerDiagnostic> {
-    stderr.lines().filter_map(|line| serde_json::from_str::<RustcDiagnostic>(line).ok())
+    stderr
+        .lines()
+        .filter_map(|line| serde_json::from_str::<RustcDiagnostic>(line).ok())
         .filter(|message| message.level.is_some() && message.message.is_some())
         .map(|message| {
-            let span = message.spans.iter().find(|span| span.is_primary).or_else(|| message.spans.first());
-            let suggestions = message.children.iter()
+            let span = message
+                .spans
+                .iter()
+                .find(|span| span.is_primary)
+                .or_else(|| message.spans.first());
+            let suggestions = message
+                .children
+                .iter()
                 .filter(|child| matches!(child.level.as_deref(), Some("help" | "note")))
                 .filter_map(|child| child.message.clone())
                 .collect();
@@ -319,7 +375,9 @@ struct RustcDiagnostic {
 }
 
 #[derive(Deserialize)]
-struct RustcCode { code: Option<String> }
+struct RustcCode {
+    code: Option<String>,
+}
 
 #[derive(Deserialize)]
 struct RustcSpan {
@@ -336,4 +394,3 @@ struct RustcChild {
     message: Option<String>,
     level: Option<String>,
 }
-

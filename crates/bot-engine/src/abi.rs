@@ -27,7 +27,9 @@ impl BotInput {
     pub fn from_observation(observation: &BotObservation) -> Self {
         let head = observation.own_snake.head;
         let nearest_food = observation.food.iter().min_by_key(|food| {
-            let distance = head.x.abs_diff(food.position.x)
+            let distance = head
+                .x
+                .abs_diff(food.position.x)
                 .saturating_add(head.y.abs_diff(food.position.y));
             (distance, food.position.x, food.position.y)
         });
@@ -58,18 +60,26 @@ impl BotInput {
 
     pub(crate) fn validate(self) -> Result<(), BotError> {
         if self.head_x < 0 || self.head_y < 0 {
-            return Err(BotError::InvalidBotInput("координаты головы должны быть неотрицательными"));
+            return Err(BotError::InvalidBotInput(
+                "координаты головы должны быть неотрицательными",
+            ));
         }
         if direction_from_abi(self.current_direction).is_none() {
-            return Err(BotError::InvalidBotInput("код текущего направления вне диапазона 0..=3"));
+            return Err(BotError::InvalidBotInput(
+                "код текущего направления вне диапазона 0..=3",
+            ));
         }
         if self.allowed_moves < 0 || self.allowed_moves & !0b1111 != 0 {
-            return Err(BotError::InvalidBotInput("маска содержит биты вне диапазона 0..=3"));
+            return Err(BotError::InvalidBotInput(
+                "маска содержит биты вне диапазона 0..=3",
+            ));
         }
         let no_food = self.food_x == -1 && self.food_y == -1;
         let has_food = self.food_x >= 0 && self.food_y >= 0;
         if !no_food && !has_food {
-            return Err(BotError::InvalidBotInput("еда должна иметь две неотрицательные координаты или sentinel -1, -1"));
+            return Err(BotError::InvalidBotInput(
+                "еда должна иметь две неотрицательные координаты или sentinel -1, -1",
+            ));
         }
         Ok(())
     }
@@ -140,8 +150,14 @@ mod tests {
             },
             other_snakes: Vec::new(),
             food: vec![
-                Food { position: Position::new(5, 3), kind: FoodKind::Normal },
-                Food { position: Position::new(3, 5), kind: FoodKind::Normal },
+                Food {
+                    position: Position::new(5, 3),
+                    kind: FoodKind::Normal,
+                },
+                Food {
+                    position: Position::new(3, 5),
+                    kind: FoodKind::Normal,
+                },
             ],
             obstacles: vec![Position::new(4, 3)],
             logical_step: 0,
@@ -152,7 +168,10 @@ mod tests {
         assert_eq!(input.current_direction, 1);
         assert_eq!(input.allowed_moves, (1 << 0) | (1 << 2));
 
-        let no_food = BotObservation { food: Vec::new(), ..observation };
+        let no_food = BotObservation {
+            food: Vec::new(),
+            ..observation
+        };
         let input = BotInput::from_observation(&no_food);
         assert_eq!((input.food_x, input.food_y), (-1, -1));
         assert!(input.validate().is_ok());

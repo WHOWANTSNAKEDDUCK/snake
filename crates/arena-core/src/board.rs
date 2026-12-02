@@ -38,13 +38,21 @@ impl Board {
                 return Err(BoardError::DuplicateObstacle(position));
             }
         }
-        Ok(Self { width, height, obstacles: stored })
+        Ok(Self {
+            width,
+            height,
+            obstacles: stored,
+        })
     }
 
     /// Ширина поля в клетках.
-    pub const fn width(&self) -> u16 { self.width }
+    pub const fn width(&self) -> u16 {
+        self.width
+    }
     /// Высота поля в клетках.
-    pub const fn height(&self) -> u16 { self.height }
+    pub const fn height(&self) -> u16 {
+        self.height
+    }
 
     /// Проверяет принадлежность координаты игровому полю.
     pub fn contains(&self, position: Position) -> bool {
@@ -74,12 +82,13 @@ impl Board {
     }
 
     /// Число клеток поля, занятых препятствиями.
-    pub fn obstacle_count(&self) -> usize { self.obstacles.len() }
+    pub fn obstacle_count(&self) -> usize {
+        self.obstacles.len()
+    }
 
     pub(crate) fn all_positions(&self) -> impl Iterator<Item = Position> + '_ {
-        (0..self.height as i32).flat_map(move |y| {
-            (0..self.width as i32).map(move |x| Position::new(x, y))
-        })
+        (0..self.height as i32)
+            .flat_map(move |y| (0..self.width as i32).map(move |x| Position::new(x, y)))
     }
 
     fn contains_dimensions(width: u16, height: u16, position: Position) -> bool {
@@ -89,4 +98,3 @@ impl Board {
             && position.y < i32::from(height)
     }
 }
-

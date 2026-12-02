@@ -92,6 +92,11 @@ impl BotError {
         stderr: String,
     ) -> Self {
         let diagnostic_count = diagnostics.len();
-        Self::CompilationFailed { diagnostic_count, diagnostics, stdout, stderr }
+        Self::CompilationFailed {
+            diagnostic_count,
+            diagnostics,
+            stdout,
+            stderr,
+        }
     }
 }

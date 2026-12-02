@@ -10,7 +10,7 @@ mod error;
 mod limits;
 mod runtime;
 
-pub use abi::{BotDecision, BotInput, ABI_VERSION, direction_from_abi, direction_to_abi};
+pub use abi::{ABI_VERSION, BotDecision, BotInput, direction_from_abi, direction_to_abi};
 pub use compiler::{BotCompiler, CompilationResult, CompilerConfig};
 pub use diagnostics::CompilerDiagnostic;
 pub use error::BotError;

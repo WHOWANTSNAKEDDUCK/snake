@@ -66,7 +66,11 @@ impl SnakeConfig {
             position = position.stepped(direction.opposite())?;
             segments.push(position);
         }
-        Some(Self { name: name.into(), segments, direction })
+        Some(Self {
+            name: name.into(),
+            segments,
+            direction,
+        })
     }
 }
 
@@ -98,27 +102,49 @@ impl Snake {
     }
 
     /// Уникальный идентификатор участника.
-    pub const fn id(&self) -> SnakeId { self.id }
+    pub const fn id(&self) -> SnakeId {
+        self.id
+    }
     /// Имя участника или демонстрационного алгоритма.
-    pub fn name(&self) -> &str { &self.name }
+    pub fn name(&self) -> &str {
+        &self.name
+    }
     /// Координаты сегментов от головы к хвосту.
-    pub fn segments(&self) -> &VecDeque<Position> { &self.segments }
+    pub fn segments(&self) -> &VecDeque<Position> {
+        &self.segments
+    }
     /// Координата головы.
-    pub fn head(&self) -> Position { self.segments[0] }
+    pub fn head(&self) -> Position {
+        self.segments[0]
+    }
     /// Текущее направление движения.
-    pub const fn direction(&self) -> Direction { self.direction }
+    pub const fn direction(&self) -> Direction {
+        self.direction
+    }
     /// Длина змейки в клетках.
-    pub fn len(&self) -> usize { self.segments.len() }
+    pub fn len(&self) -> usize {
+        self.segments.len()
+    }
     /// Всегда ложно для корректно созданной змейки.
-    pub fn is_empty(&self) -> bool { self.segments.is_empty() }
+    pub fn is_empty(&self) -> bool {
+        self.segments.is_empty()
+    }
     /// Набранные очки.
-    pub const fn score(&self) -> u32 { self.score }
+    pub const fn score(&self) -> u32 {
+        self.score
+    }
     /// Число поглощённых объектов еды.
-    pub const fn food_eaten(&self) -> u32 { self.food_eaten }
+    pub const fn food_eaten(&self) -> u32 {
+        self.food_eaten
+    }
     /// Число шагов, в которых змейка участвовала.
-    pub const fn steps_alive(&self) -> u64 { self.steps_alive }
+    pub const fn steps_alive(&self) -> u64 {
+        self.steps_alive
+    }
     /// Текущий статус и причина гибели.
-    pub const fn status(&self) -> &SnakeStatus { &self.status }
+    pub const fn status(&self) -> &SnakeStatus {
+        &self.status
+    }
     /// Возвращает причину гибели, если участник уже выбыл.
     pub fn death_reason(&self) -> Option<&DeathReason> {
         match &self.status {

@@ -139,11 +139,14 @@ impl std::error::Error for ConfigError {}
 impl ArenaConfig {
     /// Проверяет размеры поля, препятствия, еду и все стартовые змейки.
     pub fn validate(&self) -> Result<(), ConfigError> {
-        let board = Board::new(self.width, self.height, &self.obstacles).map_err(|error| match error {
-            BoardError::InvalidDimensions => ConfigError::InvalidDimensions,
-            BoardError::ObstacleOutOfBounds(position) => ConfigError::ObstacleOutOfBounds(position),
-            BoardError::DuplicateObstacle(position) => ConfigError::DuplicateObstacle(position),
-        })?;
+        let board =
+            Board::new(self.width, self.height, &self.obstacles).map_err(|error| match error {
+                BoardError::InvalidDimensions => ConfigError::InvalidDimensions,
+                BoardError::ObstacleOutOfBounds(position) => {
+                    ConfigError::ObstacleOutOfBounds(position)
+                }
+                BoardError::DuplicateObstacle(position) => ConfigError::DuplicateObstacle(position),
+            })?;
         if !(1..=60).contains(&self.ticks_per_second) {
             return Err(ConfigError::InvalidTicksPerSecond);
         }
@@ -161,9 +164,15 @@ impl ArenaConfig {
 
         let mut food_positions = HashSet::new();
         for &position in &self.initial_food {
-            if !board.contains(position) { return Err(ConfigError::FoodOutOfBounds(position)); }
-            if board.has_obstacle(position) { return Err(ConfigError::FoodOnObstacle(position)); }
-            if !food_positions.insert(position) { return Err(ConfigError::DuplicateFood(position)); }
+            if !board.contains(position) {
+                return Err(ConfigError::FoodOutOfBounds(position));
+            }
+            if board.has_obstacle(position) {
+                return Err(ConfigError::FoodOnObstacle(position));
+            }
+            if !food_positions.insert(position) {
+                return Err(ConfigError::DuplicateFood(position));
+            }
         }
 
         let mut occupied = HashSet::new();
@@ -191,7 +200,9 @@ pub(crate) fn validate_snake(config: &SnakeConfig, board: &Board) -> Result<(), 
         return Err(ConfigError::InvalidSnake(config.name.clone()));
     }
     for (index, &position) in config.segments.iter().enumerate() {
-        if !board.contains(position) { return Err(ConfigError::SnakeOutOfBounds(position)); }
+        if !board.contains(position) {
+            return Err(ConfigError::SnakeOutOfBounds(position));
+        }
         if index > 0 {
             let previous = config.segments[index - 1];
             let distance = (previous.x - position.x).abs() + (previous.y - position.y).abs();
@@ -213,46 +224,80 @@ fn validate_first_moves(config: &ArenaConfig, board: &Board) -> Result<(), Confi
     let mut targets = Vec::with_capacity(config.starting_snakes.len());
     for (index, snake) in config.starting_snakes.iter().enumerate() {
         let head = snake.segments[0];
-        let target = head.stepped(snake.direction).ok_or(ConfigError::UnsafeFirstStep(
-            SnakeConfigError::Wall(SnakeConfigIndex(index)),
-        ))?;
+        let target = head
+            .stepped(snake.direction)
+            .ok_or(ConfigError::UnsafeFirstStep(SnakeConfigError::Wall(
+                SnakeConfigIndex(index),
+            )))?;
         if !board.contains(target) {
-            return Err(ConfigError::UnsafeFirstStep(SnakeConfigError::Wall(SnakeConfigIndex(index))));
+            return Err(ConfigError::UnsafeFirstStep(SnakeConfigError::Wall(
+                SnakeConfigIndex(index),
+            )));
         }
         if board.has_obstacle(target) {
-            return Err(ConfigError::UnsafeFirstStep(SnakeConfigError::Obstacle(SnakeConfigIndex(index))));
+            return Err(ConfigError::UnsafeFirstStep(SnakeConfigError::Obstacle(
+                SnakeConfigIndex(index),
+            )));
         }
         let grows = config.initial_food.contains(&target);
-        let body_hit = snake.segments.iter().enumerate().skip(1).any(|(part, position)| {
-            *position == target && (grows || part + 1 != snake.segments.len())
-        });
+        let body_hit = snake
+            .segments
+            .iter()
+            .enumerate()
+            .skip(1)
+            .any(|(part, position)| {
+                *position == target && (grows || part + 1 != snake.segments.len())
+            });
         if body_hit {
-            return Err(ConfigError::UnsafeFirstStep(SnakeConfigError::Body(SnakeConfigIndex(index))));
+            return Err(ConfigError::UnsafeFirstStep(SnakeConfigError::Body(
+                SnakeConfigIndex(index),
+            )));
         }
         for (other_index, other) in config.starting_snakes.iter().enumerate() {
-            if other_index == index { continue; }
-            let other_grows = other.segments[0].stepped(other.direction)
+            if other_index == index {
+                continue;
+            }
+            let other_grows = other.segments[0]
+                .stepped(other.direction)
                 .is_some_and(|position| config.initial_food.contains(&position));
-            let other_body_hit = other.segments.iter().enumerate().skip(1).any(|(part, position)| {
-                *position == target && (other_grows || part + 1 != other.segments.len())
-            });
+            let other_body_hit =
+                other
+                    .segments
+                    .iter()
+                    .enumerate()
+                    .skip(1)
+                    .any(|(part, position)| {
+                        *position == target && (other_grows || part + 1 != other.segments.len())
+                    });
             if other_body_hit {
-                return Err(ConfigError::UnsafeFirstStep(SnakeConfigError::Body(SnakeConfigIndex(index))));
+                return Err(ConfigError::UnsafeFirstStep(SnakeConfigError::Body(
+                    SnakeConfigIndex(index),
+                )));
             }
         }
         targets.push(target);
     }
 
     for (left, (a, left_target)) in config.starting_snakes.iter().zip(&targets).enumerate() {
-        for (right, (b, right_target)) in config.starting_snakes.iter().zip(&targets).enumerate().skip(left + 1) {
+        for (right, (b, right_target)) in config
+            .starting_snakes
+            .iter()
+            .zip(&targets)
+            .enumerate()
+            .skip(left + 1)
+        {
             if left_target == right_target {
-                return Err(ConfigError::UnsafeFirstStep(SnakeConfigError::SharedHeadTarget(
-                    SnakeConfigIndex(left), SnakeConfigIndex(right),
-                )));
+                return Err(ConfigError::UnsafeFirstStep(
+                    SnakeConfigError::SharedHeadTarget(
+                        SnakeConfigIndex(left),
+                        SnakeConfigIndex(right),
+                    ),
+                ));
             }
             if *left_target == b.segments[0] && *right_target == a.segments[0] {
                 return Err(ConfigError::UnsafeFirstStep(SnakeConfigError::HeadSwap(
-                    SnakeConfigIndex(left), SnakeConfigIndex(right),
+                    SnakeConfigIndex(left),
+                    SnakeConfigIndex(right),
                 )));
             }
         }

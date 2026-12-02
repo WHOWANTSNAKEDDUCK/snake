@@ -11,7 +11,11 @@ fn straight(name: &str, x: i32, y: i32, length: usize, direction: Direction) -> 
 }
 
 fn no_food_config() -> ArenaConfig {
-    ArenaConfig { food_count: 0, auto_spawn_food: false, ..ArenaConfig::default() }
+    ArenaConfig {
+        food_count: 0,
+        auto_spawn_food: false,
+        ..ArenaConfig::default()
+    }
 }
 
 fn start(config: ArenaConfig, seed: u64) -> Arena {
@@ -21,7 +25,10 @@ fn start(config: ArenaConfig, seed: u64) -> Arena {
 }
 
 fn action(id: u32, direction: Direction) -> BotAction {
-    BotAction { snake_id: SnakeId(id), direction }
+    BotAction {
+        snake_id: SnakeId(id),
+        direction,
+    }
 }
 
 #[test]
@@ -34,11 +41,16 @@ fn bot_failure_is_applied_as_one_deterministic_step() {
         ..no_food_config()
     };
     let mut arena = start(config, 901);
-    let report = arena.step_with_disqualified(&[action(2, Direction::Down)], &[SnakeId(1)]).unwrap();
+    let report = arena
+        .step_with_disqualified(&[action(2, Direction::Down)], &[SnakeId(1)])
+        .unwrap();
     let snapshot = arena.snapshot();
     assert_eq!(report.died, vec![SnakeId(1)]);
     assert_eq!(report.moved, vec![SnakeId(2)]);
-    assert!(matches!(&snapshot.snakes[0].status, SnakeStatus::Dead(DeathReason::BotFailure)));
+    assert!(matches!(
+        &snapshot.snakes[0].status,
+        SnakeStatus::Dead(DeathReason::BotFailure)
+    ));
     assert_eq!(snapshot.snakes[1].head, Position::new(12, 9));
     assert_eq!(snapshot.logical_step, 1);
 }
@@ -74,12 +86,19 @@ fn one_failed_decision_does_not_skip_other_callbacks_in_the_same_tick() {
     let mut observed = Vec::new();
     let steps = arena.advance_with_outcomes(Duration::from_millis(100), |id, observation| {
         observed.push((id, observation.logical_step));
-        if id == SnakeId(1) { Err("bot failed") } else { Ok(Direction::Down) }
+        if id == SnakeId(1) {
+            Err("bot failed")
+        } else {
+            Ok(Direction::Down)
+        }
     });
     assert_eq!(steps, 1);
     assert_eq!(observed, vec![(SnakeId(1), 0), (SnakeId(2), 0)]);
     let snapshot = arena.snapshot();
-    assert!(matches!(&snapshot.snakes[0].status, SnakeStatus::Dead(DeathReason::BotFailure)));
+    assert!(matches!(
+        &snapshot.snakes[0].status,
+        SnakeStatus::Dead(DeathReason::BotFailure)
+    ));
     assert_eq!(snapshot.snakes[1].head, Position::new(12, 9));
 }
 
@@ -87,8 +106,12 @@ fn one_failed_decision_does_not_skip_other_callbacks_in_the_same_tick() {
 fn empty_single_and_multi_snake_arenas_are_supported() {
     let mut arena = Arena::new(no_food_config(), 1).unwrap();
     assert!(arena.snakes().is_empty());
-    let first = arena.add_snake(straight("one", 4, 4, 3, Direction::Right)).unwrap();
-    let second = arena.add_snake(straight("two", 12, 9, 3, Direction::Left)).unwrap();
+    let first = arena
+        .add_snake(straight("one", 4, 4, 3, Direction::Right))
+        .unwrap();
+    let second = arena
+        .add_snake(straight("two", 12, 9, 3, Direction::Left))
+        .unwrap();
     assert_ne!(first, second);
     assert_eq!(arena.snakes().len(), 2);
     assert!(arena.start().is_ok());
@@ -120,11 +143,16 @@ fn configured_ids_are_unique_and_start_positions_are_validated() {
 #[test]
 fn all_snakes_move_once_from_the_same_pre_step_state() {
     let config = ArenaConfig {
-        starting_snakes: vec![straight("alpha", 4, 4, 3, Direction::Right), straight("beta", 12, 8, 3, Direction::Left)],
+        starting_snakes: vec![
+            straight("alpha", 4, 4, 3, Direction::Right),
+            straight("beta", 12, 8, 3, Direction::Left),
+        ],
         ..no_food_config()
     };
     let mut arena = start(config, 3);
-    let report = arena.step(&[action(1, Direction::Up), action(2, Direction::Down)]).unwrap();
+    let report = arena
+        .step(&[action(1, Direction::Up), action(2, Direction::Down)])
+        .unwrap();
     let snapshot = arena.snapshot();
     assert_eq!(report.moved, vec![SnakeId(1), SnakeId(2)]);
     assert_eq!(snapshot.snakes[0].head, Position::new(4, 3));
@@ -135,13 +163,20 @@ fn all_snakes_move_once_from_the_same_pre_step_state() {
 #[test]
 fn command_order_does_not_change_the_result() {
     let config = ArenaConfig {
-        starting_snakes: vec![straight("alpha", 4, 4, 3, Direction::Right), straight("beta", 12, 8, 3, Direction::Left)],
+        starting_snakes: vec![
+            straight("alpha", 4, 4, 3, Direction::Right),
+            straight("beta", 12, 8, 3, Direction::Left),
+        ],
         ..no_food_config()
     };
     let mut first = start(config.clone(), 4);
     let mut second = start(config, 4);
-    first.step(&[action(1, Direction::Up), action(2, Direction::Down)]).unwrap();
-    second.step(&[action(2, Direction::Down), action(1, Direction::Up)]).unwrap();
+    first
+        .step(&[action(1, Direction::Up), action(2, Direction::Down)])
+        .unwrap();
+    second
+        .step(&[action(2, Direction::Down), action(1, Direction::Up)])
+        .unwrap();
     assert_eq!(first.snapshot(), second.snapshot());
 }
 
@@ -149,12 +184,31 @@ fn command_order_does_not_change_the_result() {
 fn result_does_not_depend_on_snake_storage_order() {
     let alpha = straight("alpha", 4, 4, 3, Direction::Right);
     let beta = straight("beta", 12, 8, 3, Direction::Left);
-    let mut first = start(ArenaConfig { starting_snakes: vec![alpha.clone(), beta.clone()], ..no_food_config() }, 5);
-    let mut second = start(ArenaConfig { starting_snakes: vec![beta, alpha], ..no_food_config() }, 5);
-    first.step(&[action(1, Direction::Up), action(2, Direction::Down)]).unwrap();
-    second.step(&[action(1, Direction::Down), action(2, Direction::Up)]).unwrap();
+    let mut first = start(
+        ArenaConfig {
+            starting_snakes: vec![alpha.clone(), beta.clone()],
+            ..no_food_config()
+        },
+        5,
+    );
+    let mut second = start(
+        ArenaConfig {
+            starting_snakes: vec![beta, alpha],
+            ..no_food_config()
+        },
+        5,
+    );
+    first
+        .step(&[action(1, Direction::Up), action(2, Direction::Down)])
+        .unwrap();
+    second
+        .step(&[action(1, Direction::Down), action(2, Direction::Up)])
+        .unwrap();
     let canonical = |arena: &Arena| {
-        let mut snakes: Vec<_> = arena.snapshot().snakes.into_iter()
+        let mut snakes: Vec<_> = arena
+            .snapshot()
+            .snakes
+            .into_iter()
             .map(|snake| (snake.name, snake.segments, snake.score, snake.status))
             .collect();
         snakes.sort_by(|left, right| left.0.cmp(&right.0));
@@ -171,8 +225,14 @@ fn duplicate_unknown_and_inactive_actions_are_rejected_without_partial_step() {
     };
     let mut arena = start(config, 6);
     let before = arena.snapshot();
-    assert_eq!(arena.step(&[action(1, Direction::Up), action(1, Direction::Down)]), Err(ArenaError::DuplicateAction(SnakeId(1))));
-    assert_eq!(arena.step(&[action(99, Direction::Up)]), Err(ArenaError::UnknownSnake(SnakeId(99))));
+    assert_eq!(
+        arena.step(&[action(1, Direction::Up), action(1, Direction::Down)]),
+        Err(ArenaError::DuplicateAction(SnakeId(1)))
+    );
+    assert_eq!(
+        arena.step(&[action(99, Direction::Up)]),
+        Err(ArenaError::UnknownSnake(SnakeId(99)))
+    );
     assert_eq!(arena.snapshot(), before);
 }
 
@@ -189,7 +249,10 @@ fn action_for_a_snake_eliminated_on_the_previous_step_is_rejected() {
     let mut arena = start(config, 83);
     arena.step(&[action(1, Direction::Up)]).unwrap();
     assert_eq!(arena.state(), MatchState::Running);
-    assert_eq!(arena.step(&[action(1, Direction::Right)]), Err(ArenaError::InactiveSnake(SnakeId(1))));
+    assert_eq!(
+        arena.step(&[action(1, Direction::Right)]),
+        Err(ArenaError::InactiveSnake(SnakeId(1)))
+    );
 }
 
 #[test]
@@ -218,7 +281,13 @@ fn collision_with_another_snakes_non_vacating_body_kills_the_mover() {
     arena.step(&[action(1, Direction::Right)]).unwrap();
     let snapshot = arena.snapshot();
     let mover = &snapshot.snakes[0];
-    assert!(matches!(&mover.status, SnakeStatus::Dead(DeathReason::SnakeBody { owner: SnakeId(2), .. })));
+    assert!(matches!(
+        &mover.status,
+        SnakeStatus::Dead(DeathReason::SnakeBody {
+            owner: SnakeId(2),
+            ..
+        })
+    ));
     assert_eq!(arena.snapshot().survivors, 1);
 }
 
@@ -227,14 +296,26 @@ fn collision_with_own_body_and_obstacle_records_the_reason() {
     let loop_snake = SnakeConfig {
         name: "self-collider".to_owned(),
         segments: vec![
-            Position::new(3, 3), Position::new(3, 2), Position::new(2, 2),
-            Position::new(2, 3), Position::new(2, 4),
+            Position::new(3, 3),
+            Position::new(3, 2),
+            Position::new(2, 2),
+            Position::new(2, 3),
+            Position::new(2, 4),
         ],
         direction: Direction::Down,
     };
-    let mut self_arena = start(ArenaConfig { starting_snakes: vec![loop_snake], ..no_food_config() }, 81);
+    let mut self_arena = start(
+        ArenaConfig {
+            starting_snakes: vec![loop_snake],
+            ..no_food_config()
+        },
+        81,
+    );
     self_arena.step(&[action(1, Direction::Left)]).unwrap();
-    assert!(matches!(&self_arena.snapshot().snakes[0].status, SnakeStatus::Dead(DeathReason::OwnBody { .. })));
+    assert!(matches!(
+        &self_arena.snapshot().snakes[0].status,
+        SnakeStatus::Dead(DeathReason::OwnBody { .. })
+    ));
 
     let obstacle_config = ArenaConfig {
         obstacles: vec![Position::new(5, 4)],
@@ -243,7 +324,10 @@ fn collision_with_own_body_and_obstacle_records_the_reason() {
     };
     let mut obstacle_arena = start(obstacle_config, 82);
     obstacle_arena.step(&[action(1, Direction::Right)]).unwrap();
-    assert!(matches!(&obstacle_arena.snapshot().snakes[0].status, SnakeStatus::Dead(DeathReason::Obstacle { .. })));
+    assert!(matches!(
+        &obstacle_arena.snapshot().snakes[0].status,
+        SnakeStatus::Dead(DeathReason::Obstacle { .. })
+    ));
 }
 
 fn two_head_config(long_first: bool) -> ArenaConfig {
@@ -260,20 +344,33 @@ fn two_head_config(long_first: bool) -> ArenaConfig {
 #[test]
 fn equal_length_head_collision_eliminates_both_snakes() {
     let mut arena = start(two_head_config(false), 9);
-    arena.step(&[action(1, Direction::Right), action(2, Direction::Down)]).unwrap();
+    arena
+        .step(&[action(1, Direction::Right), action(2, Direction::Down)])
+        .unwrap();
     assert_eq!(arena.snapshot().survivors, 0);
-    assert!(arena.snapshot().snakes.iter().all(|snake| matches!(&snake.status, SnakeStatus::Dead(DeathReason::HeadCollision { .. }))));
-    assert_eq!(arena.result().unwrap().reason, MatchEndReason::AllEliminated);
+    assert!(arena.snapshot().snakes.iter().all(|snake| matches!(
+        &snake.status,
+        SnakeStatus::Dead(DeathReason::HeadCollision { .. })
+    )));
+    assert_eq!(
+        arena.result().unwrap().reason,
+        MatchEndReason::AllEliminated
+    );
     assert_eq!(arena.result().unwrap().winner, None);
 }
 
 #[test]
 fn unique_longest_snake_wins_a_head_collision_using_pre_step_lengths() {
     let mut arena = start(two_head_config(true), 10);
-    arena.step(&[action(1, Direction::Right), action(2, Direction::Down)]).unwrap();
+    arena
+        .step(&[action(1, Direction::Right), action(2, Direction::Down)])
+        .unwrap();
     let snapshot = arena.snapshot();
     assert!(matches!(&snapshot.snakes[0].status, SnakeStatus::Alive));
-    assert!(matches!(&snapshot.snakes[1].status, SnakeStatus::Dead(DeathReason::HeadCollision { .. })));
+    assert!(matches!(
+        &snapshot.snakes[1].status,
+        SnakeStatus::Dead(DeathReason::HeadCollision { .. })
+    ));
     assert_eq!(snapshot.snakes[0].length, 3);
     assert_eq!(arena.result().unwrap().winner, Some(SnakeId(1)));
 }
@@ -289,13 +386,18 @@ fn three_equal_heads_all_die_in_the_same_collision_group() {
         ..no_food_config()
     };
     let mut arena = start(config, 11);
-    arena.step(&[
-        action(1, Direction::Right),
-        action(2, Direction::Down),
-        action(3, Direction::Left),
-    ]).unwrap();
+    arena
+        .step(&[
+            action(1, Direction::Right),
+            action(2, Direction::Down),
+            action(3, Direction::Left),
+        ])
+        .unwrap();
     assert_eq!(arena.snapshot().survivors, 0);
-    assert!(arena.snapshot().snakes.iter().all(|snake| matches!(&snake.status, SnakeStatus::Dead(DeathReason::HeadCollision { .. }))));
+    assert!(arena.snapshot().snakes.iter().all(|snake| matches!(
+        &snake.status,
+        SnakeStatus::Dead(DeathReason::HeadCollision { .. })
+    )));
 }
 
 #[test]
@@ -308,8 +410,13 @@ fn head_swap_eliminates_both_snakes() {
         ..no_food_config()
     };
     let mut arena = start(config, 12);
-    arena.step(&[action(1, Direction::Right), action(2, Direction::Left)]).unwrap();
-    assert!(arena.snapshot().snakes.iter().all(|snake| matches!(&snake.status, SnakeStatus::Dead(DeathReason::HeadSwap { .. }))));
+    arena
+        .step(&[action(1, Direction::Right), action(2, Direction::Left)])
+        .unwrap();
+    assert!(arena.snapshot().snakes.iter().all(|snake| matches!(
+        &snake.status,
+        SnakeStatus::Dead(DeathReason::HeadSwap { .. })
+    )));
 }
 
 #[test]
@@ -317,26 +424,36 @@ fn moving_into_a_tail_that_vacates_this_step_is_allowed() {
     let wrapped = SnakeConfig {
         name: "loop".to_owned(),
         segments: vec![
-            Position::new(2, 2), Position::new(1, 2), Position::new(1, 1),
-            Position::new(2, 1), Position::new(3, 1), Position::new(3, 2),
+            Position::new(2, 2),
+            Position::new(1, 2),
+            Position::new(1, 1),
+            Position::new(2, 1),
+            Position::new(3, 1),
+            Position::new(3, 2),
         ],
         direction: Direction::Right,
     };
-    let config = ArenaConfig { starting_snakes: vec![wrapped], ..no_food_config() };
+    let config = ArenaConfig {
+        starting_snakes: vec![wrapped],
+        ..no_food_config()
+    };
     let mut arena = start(config, 13);
     arena.step(&[]).unwrap();
     let snapshot = arena.snapshot();
     let snake = &snapshot.snakes[0];
     assert_eq!(snake.head, Position::new(3, 2));
     assert!(matches!(&snake.status, SnakeStatus::Alive));
-    assert_eq!(snake.length, 5);
+    assert_eq!(snake.length, 6);
 }
 
 #[test]
 fn two_snakes_can_eat_different_food_in_one_logical_step() {
     let config = ArenaConfig {
         initial_food: vec![Position::new(5, 4), Position::new(11, 8)],
-        starting_snakes: vec![straight("alpha", 4, 4, 2, Direction::Right), straight("beta", 12, 8, 2, Direction::Left)],
+        starting_snakes: vec![
+            straight("alpha", 4, 4, 2, Direction::Right),
+            straight("beta", 12, 8, 2, Direction::Left),
+        ],
         food_count: 2,
         ..no_food_config()
     };
@@ -344,7 +461,10 @@ fn two_snakes_can_eat_different_food_in_one_logical_step() {
     let report = arena.step(&[]).unwrap();
     let snapshot = arena.snapshot();
     assert_eq!(report.ate_food, vec![SnakeId(1), SnakeId(2)]);
-    assert!(snapshot.snakes.iter().all(|snake| snake.score == 10 && snake.length == 3 && snake.food_eaten == 1));
+    assert!(snapshot
+        .snakes
+        .iter()
+        .all(|snake| snake.score == 10 && snake.length == 3 && snake.food_eaten == 1));
     assert!(snapshot.food.is_empty());
 }
 
@@ -375,7 +495,9 @@ fn a_snake_that_dies_while_contending_for_food_gets_no_points_or_growth() {
         ..no_food_config()
     };
     let mut arena = start(config, 15);
-    arena.step(&[action(1, Direction::Right), action(2, Direction::Down)]).unwrap();
+    arena
+        .step(&[action(1, Direction::Right), action(2, Direction::Down)])
+        .unwrap();
     let snapshot = arena.snapshot();
     assert_eq!(snapshot.snakes[0].score, 10);
     assert_eq!(snapshot.snakes[0].length, 4);
@@ -400,7 +522,10 @@ fn food_generation_avoids_snakes_obstacles_and_other_food_and_stops_when_full() 
     for food in snapshot.food {
         assert!(positions.insert(food.position));
         assert!(!snapshot.obstacles.contains(&food.position));
-        assert!(snapshot.snakes[0].segments.iter().all(|part| *part != food.position));
+        assert!(snapshot.snakes[0]
+            .segments
+            .iter()
+            .all(|part| *part != food.position));
     }
     assert!(positions.len() <= 22);
 }
@@ -418,8 +543,16 @@ fn single_snake_training_match_does_not_end_after_one_survivor_rule() {
 fn step_score_and_reach_objectives_finish_training_matches() {
     let objective_cases = [
         (TrainingObjective::Steps(1), Vec::new(), Position::new(6, 5)),
-        (TrainingObjective::ScoreAtLeast(10), vec![Position::new(7, 5)], Position::new(6, 5)),
-        (TrainingObjective::Reach(Position::new(7, 5)), Vec::new(), Position::new(6, 5)),
+        (
+            TrainingObjective::ScoreAtLeast(10),
+            vec![Position::new(7, 5)],
+            Position::new(6, 5),
+        ),
+        (
+            TrainingObjective::Reach(Position::new(7, 5)),
+            Vec::new(),
+            Position::new(6, 5),
+        ),
     ];
     for (index, (objective, initial_food, head)) in objective_cases.into_iter().enumerate() {
         let config = ArenaConfig {
@@ -436,7 +569,10 @@ fn step_score_and_reach_objectives_finish_training_matches() {
         };
         let mut arena = start(config, 90 + index as u64);
         arena.step(&[]).unwrap();
-        assert_eq!(arena.result().unwrap().reason, MatchEndReason::ObjectiveCompleted);
+        assert_eq!(
+            arena.result().unwrap().reason,
+            MatchEndReason::ObjectiveCompleted
+        );
         assert_eq!(arena.result().unwrap().winner, Some(SnakeId(1)));
     }
 }
@@ -445,7 +581,10 @@ fn step_score_and_reach_objectives_finish_training_matches() {
 fn step_limit_uses_score_then_length_and_records_draws() {
     let config = ArenaConfig {
         max_steps: 1,
-        starting_snakes: vec![straight("alpha", 4, 4, 2, Direction::Right), straight("beta", 12, 8, 2, Direction::Left)],
+        starting_snakes: vec![
+            straight("alpha", 4, 4, 2, Direction::Right),
+            straight("beta", 12, 8, 2, Direction::Left),
+        ],
         ..no_food_config()
     };
     let mut draw = start(config.clone(), 18);
@@ -510,15 +649,22 @@ fn restart_reuses_seed_and_reproduces_food_and_match_state() {
 #[test]
 fn equal_seed_and_actions_produce_equal_arena_snapshots() {
     let config = ArenaConfig {
-        starting_snakes: vec![straight("alpha", 4, 4, 3, Direction::Right), straight("beta", 12, 8, 3, Direction::Left)],
+        starting_snakes: vec![
+            straight("alpha", 4, 4, 3, Direction::Right),
+            straight("beta", 12, 8, 3, Direction::Left),
+        ],
         ..ArenaConfig::default()
     };
     let mut first = start(config.clone(), 21);
     let mut second = start(config, 21);
     for _ in 0..8 {
         let actions = [action(1, Direction::Down), action(2, Direction::Up)];
-        if first.state() == MatchState::Running { first.step(&actions).unwrap(); }
-        if second.state() == MatchState::Running { second.step(&actions).unwrap(); }
+        if first.state() == MatchState::Running {
+            first.step(&actions).unwrap();
+        }
+        if second.state() == MatchState::Running {
+            second.step(&actions).unwrap();
+        }
     }
     assert_eq!(first.snapshot(), second.snapshot());
 }
@@ -534,7 +680,10 @@ fn fixed_educational_scenarios_are_ready_to_start_and_have_food() {
         assert_eq!(arena.state(), MatchState::Ready);
         assert_eq!(arena.snakes().len(), 1);
         assert_eq!(arena.food().len(), 1);
-        assert_eq!(arena.config().training_objective, Some(TrainingObjective::EatFood(1)));
+        assert_eq!(
+            arena.config().training_objective,
+            Some(TrainingObjective::EatFood(1))
+        );
         arena.start().unwrap();
     }
 }
@@ -550,25 +699,46 @@ fn observation_is_a_read_only_copy_with_cell_queries() {
     };
     let arena = Arena::new(config, 23).unwrap();
     let observation = arena.observe(SnakeId(1)).unwrap();
-    assert_eq!(observation.cell_at(Position::new(4, 4)), arena_core::CellState::OwnHead);
-    assert_eq!(observation.cell_at(Position::new(3, 4)), arena_core::CellState::OwnBody);
-    assert_eq!(observation.cell_at(Position::new(8, 8)), arena_core::CellState::Obstacle);
-    assert_eq!(observation.cell_at(Position::new(10, 10)), arena_core::CellState::Food);
-    assert_eq!(observation.cell_at(Position::new(-1, 0)), arena_core::CellState::OutOfBounds);
+    assert_eq!(
+        observation.cell_at(Position::new(4, 4)),
+        arena_core::CellState::OwnHead
+    );
+    assert_eq!(
+        observation.cell_at(Position::new(3, 4)),
+        arena_core::CellState::OwnBody
+    );
+    assert_eq!(
+        observation.cell_at(Position::new(8, 8)),
+        arena_core::CellState::Obstacle
+    );
+    assert_eq!(
+        observation.cell_at(Position::new(10, 10)),
+        arena_core::CellState::Food
+    );
+    assert_eq!(
+        observation.cell_at(Position::new(-1, 0)),
+        arena_core::CellState::OutOfBounds
+    );
 }
 
 #[test]
 fn one_automatic_tick_gives_each_bot_an_observation_of_the_same_state() {
     let config = ArenaConfig {
-        starting_snakes: vec![straight("alpha", 4, 4, 1, Direction::Right), straight("beta", 12, 8, 1, Direction::Left)],
+        starting_snakes: vec![
+            straight("alpha", 4, 4, 1, Direction::Right),
+            straight("beta", 12, 8, 1, Direction::Left),
+        ],
         ..no_food_config()
     };
     let mut arena = start(config, 91);
     let mut seen = Vec::new();
-    assert_eq!(arena.advance_with(Duration::from_millis(100), |_, observation| {
-        seen.push((observation.logical_step, observation.own_snake.head));
-        observation.own_snake.direction
-    }), 1);
+    assert_eq!(
+        arena.advance_with(Duration::from_millis(100), |_, observation| {
+            seen.push((observation.logical_step, observation.own_snake.head));
+            observation.own_snake.direction
+        }),
+        1
+    );
     assert_eq!(seen.len(), 2);
     assert!(seen.iter().all(|(step, _)| *step == 0));
 }
@@ -586,9 +756,18 @@ fn event_queue_keeps_only_the_latest_256_events() {
     let mut direction = Direction::Right;
     for _ in 0..300 {
         let head = arena.snakes()[0].head();
-        if head.x == 199 { direction = Direction::Left; }
-        if head.x == 0 { direction = Direction::Right; }
-        arena.step(&[BotAction { snake_id: SnakeId(1), direction }]).unwrap();
+        if head.x == 199 {
+            direction = Direction::Left;
+        }
+        if head.x == 0 {
+            direction = Direction::Right;
+        }
+        arena
+            .step(&[BotAction {
+                snake_id: SnakeId(1),
+                direction,
+            }])
+            .unwrap();
     }
     assert_eq!(arena.pending_event_count(), 256);
 }
@@ -596,12 +775,21 @@ fn event_queue_keeps_only_the_latest_256_events() {
 #[test]
 fn events_include_movements_deaths_and_match_result() {
     let config = ArenaConfig {
-        starting_snakes: vec![straight("edge", 0, 0, 1, Direction::Right), straight("safe", 8, 8, 1, Direction::Left)],
+        starting_snakes: vec![
+            straight("edge", 0, 0, 1, Direction::Right),
+            straight("safe", 8, 8, 1, Direction::Left),
+        ],
         ..no_food_config()
     };
     let mut arena = start(config, 24);
     arena.step(&[action(1, Direction::Up)]).unwrap();
     let events = arena.drain_events();
-    assert!(events.iter().any(|event| matches!(event, GameEvent::SnakeDied { snake_id: SnakeId(1), reason: DeathReason::Wall { .. } })));
+    assert!(events.iter().any(|event| matches!(
+        event,
+        GameEvent::SnakeDied {
+            snake_id: SnakeId(1),
+            reason: DeathReason::Wall { .. }
+        }
+    )));
     assert!(events.iter().any(|event| matches!(event, GameEvent::MatchFinished { result } if result.winner == Some(SnakeId(2)))));
 }
