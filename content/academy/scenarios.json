@@ -1,0 +1,245 @@
+{
+  "version": 1,
+  "scenarios": [
+    {
+      "id": "demo-line",
+      "title": "Короткий прямой путь",
+      "description": "Еда находится прямо перед головой.",
+      "seed": 101,
+      "max_steps": 1,
+      "arena": {
+        "width": 12,
+        "height": 8,
+        "learner_head": {
+          "x": 2,
+          "y": 3
+        },
+        "learner_direction": "right",
+        "learner_length": 2,
+        "food": [
+          {
+            "x": 3,
+            "y": 3
+          }
+        ],
+        "obstacles": [],
+        "opponents": []
+      }
+    },
+    {
+      "id": "open-main",
+      "title": "Еда на прямой",
+      "description": "Основная проверка: безопасный коридор к еде.",
+      "seed": 201,
+      "max_steps": 12,
+      "arena": {
+        "width": 14,
+        "height": 10,
+        "learner_head": {
+          "x": 2,
+          "y": 3
+        },
+        "learner_direction": "right",
+        "learner_length": 3,
+        "food": [
+          {
+            "x": 5,
+            "y": 3
+          }
+        ],
+        "obstacles": [],
+        "opponents": []
+      }
+    },
+    {
+      "id": "open-alt",
+      "title": "Еда ниже",
+      "description": "Дополнительная карта проверяет выбор другого направления.",
+      "seed": 202,
+      "max_steps": 12,
+      "arena": {
+        "width": 14,
+        "height": 10,
+        "learner_head": {
+          "x": 6,
+          "y": 3
+        },
+        "learner_direction": "down",
+        "learner_length": 3,
+        "food": [
+          {
+            "x": 6,
+            "y": 5
+          }
+        ],
+        "obstacles": [],
+        "opponents": []
+      }
+    },
+    {
+      "id": "obstacle-route",
+      "title": "Обход стенки",
+      "description": "Обойдите три препятствия и доберитесь до еды.",
+      "seed": 301,
+      "max_steps": 30,
+      "arena": {
+        "width": 14,
+        "height": 12,
+        "learner_head": {
+          "x": 2,
+          "y": 5
+        },
+        "learner_direction": "right",
+        "learner_length": 3,
+        "food": [
+          {
+            "x": 8,
+            "y": 5
+          }
+        ],
+        "obstacles": [
+          {
+            "x": 4,
+            "y": 4
+          },
+          {
+            "x": 4,
+            "y": 5
+          },
+          {
+            "x": 4,
+            "y": 6
+          }
+        ],
+        "opponents": []
+      }
+    },
+    {
+      "id": "maze-route",
+      "title": "Проход в лабиринте",
+      "description": "Найдите путь через два коридора к еде.",
+      "seed": 302,
+      "max_steps": 45,
+      "arena": {
+        "width": 16,
+        "height": 12,
+        "learner_head": {
+          "x": 2,
+          "y": 5
+        },
+        "learner_direction": "right",
+        "learner_length": 3,
+        "food": [
+          {
+            "x": 12,
+            "y": 5
+          }
+        ],
+        "obstacles": [
+          {
+            "x": 5,
+            "y": 2
+          },
+          {
+            "x": 5,
+            "y": 3
+          },
+          {
+            "x": 5,
+            "y": 4
+          },
+          {
+            "x": 5,
+            "y": 6
+          },
+          {
+            "x": 5,
+            "y": 7
+          },
+          {
+            "x": 5,
+            "y": 8
+          },
+          {
+            "x": 9,
+            "y": 3
+          },
+          {
+            "x": 9,
+            "y": 4
+          },
+          {
+            "x": 9,
+            "y": 5
+          },
+          {
+            "x": 9,
+            "y": 7
+          },
+          {
+            "x": 9,
+            "y": 8
+          },
+          {
+            "x": 9,
+            "y": 9
+          }
+        ],
+        "opponents": []
+      }
+    },
+    {
+      "id": "native-match",
+      "title": "Итоговый матч",
+      "description": "Матч с одним доверенным Native-соперником.",
+      "seed": 501,
+      "max_steps": 80,
+      "arena": {
+        "width": 20,
+        "height": 14,
+        "learner_head": {
+          "x": 2,
+          "y": 3
+        },
+        "learner_direction": "right",
+        "learner_length": 3,
+        "food": [
+          {
+            "x": 3,
+            "y": 3
+          }
+        ],
+        "obstacles": [
+          {
+            "x": 9,
+            "y": 4
+          },
+          {
+            "x": 9,
+            "y": 5
+          },
+          {
+            "x": 9,
+            "y": 6
+          },
+          {
+            "x": 9,
+            "y": 7
+          }
+        ],
+        "opponents": [
+          {
+            "name": "Native Greedy",
+            "head": {
+              "x": 18,
+              "y": 10
+            },
+            "direction": "right",
+            "length": 3,
+            "strategy": "greedy"
+          }
+        ]
+      }
+    }
+  ]
+}

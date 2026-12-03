@@ -1,0 +1,373 @@
+{
+  "id": "chapter-06",
+  "order": 6,
+  "title": "Владение и заимствование",
+  "description": "Работайте с наблюдением без лишних копий.",
+  "outcome": "Алгоритм работает с данными через владение и заимствование.",
+  "lessons": [
+    {
+      "id": "rust-21-start",
+      "order": 21,
+      "chapter_id": "chapter-06",
+      "title": "Владение и перемещение значений",
+      "description": "У каждого значения есть владелец; передача владения перемещает его.",
+      "learning_goal": "Передайте коллекцию помощнику и учтите её перемещение.",
+      "theory": "У каждого значения есть владелец. Передача `Vec<Position>` по значению перемещает вектор в функцию, и прежняя переменная больше недоступна. Когда данные принадлежат `GameState`, который только заимствован, можно создать собственную копию через `.clone()`, но это требует времени и памяти. Частая ошибка — использовать перемещённое значение снова.",
+      "example_code": "fn closest_owned(foods:Vec<Position>,head:Position)->Option<Position>{foods.into_iter().min_by_key(|food|head.manhattan_distance(*food))}fn decide(s:&GameState)->Direction{let Some(food)=closest_owned(s.food.clone(),s.head())else{return s.direction();};s.safe_directions().into_iter().min_by_key(|d|s.head().stepped(*d).map(|p|p.manhattan_distance(food)).unwrap_or(u64::MAX)).unwrap_or(s.direction())}",
+      "task": "Измените настоящий Rust-исходник так, чтобы выполнить цель: Передайте коллекцию помощнику и учтите её перемещение. Скомпилируйте код, понаблюдайте за змейкой и нажмите «Проверить решение». Проверка оценивает фактическое движение, а не сравнивает исходник с эталоном.",
+      "starter_code": "fn decide(state: &GameState) -> Direction {\n    // Передайте коллекцию помощнику и учтите её перемещение.\n    state.direction()\n}",
+      "scenarios": [
+        {
+          "scenario_id": "demo-line",
+          "role": "demonstration"
+        },
+        {
+          "scenario_id": "open-main",
+          "role": "primary"
+        },
+        {
+          "scenario_id": "open-alt",
+          "role": "additional"
+        }
+      ],
+      "criteria": [
+        {
+          "id": "open-main-runs",
+          "description": "Алгоритм исполняется без runtime-ошибки.",
+          "scenario_id": "open-main",
+          "rule": {
+            "type": "valid_execution"
+          }
+        },
+        {
+          "id": "open-main-food",
+          "description": "Змейка получает не менее одного объекта еды.",
+          "scenario_id": "open-main",
+          "rule": {
+            "type": "food_eaten",
+            "minimum": 1
+          }
+        },
+        {
+          "id": "open-alt-runs",
+          "description": "Алгоритм исполняется без runtime-ошибки.",
+          "scenario_id": "open-alt",
+          "rule": {
+            "type": "valid_execution"
+          }
+        },
+        {
+          "id": "open-alt-food",
+          "description": "Змейка получает не менее одного объекта еды.",
+          "scenario_id": "open-alt",
+          "rule": {
+            "type": "food_eaten",
+            "minimum": 1
+          }
+        }
+      ],
+      "hints": [
+        {
+          "level": 1,
+          "text": "У каждого значения есть владелец; передача владения перемещает его. Передайте коллекцию помощнику и учтите её перемещение."
+        },
+        {
+          "level": 2,
+          "text": "Используйте ближайшую еду и проверьте ход через state.is_safe(direction)."
+        },
+        {
+          "level": 3,
+          "text": "Сравните расстояние от следующей клетки до еды; head().stepped(direction) возвращает Option<Position>."
+        },
+        {
+          "level": 4,
+          "text": "Среди безопасных ходов выберите ход с минимальным расстоянием до еды; без еды продолжайте текущее направление."
+        }
+      ],
+      "solution_code": "fn closest_owned(foods:Vec<Position>,head:Position)->Option<Position>{foods.into_iter().min_by_key(|food|head.manhattan_distance(*food))}fn decide(s:&GameState)->Direction{let Some(food)=closest_owned(s.food.clone(),s.head())else{return s.direction();};s.safe_directions().into_iter().min_by_key(|d|s.head().stepped(*d).map(|p|p.manhattan_distance(food)).unwrap_or(u64::MAX)).unwrap_or(s.direction())}",
+      "solution_explanation": "Эталон применяет тему «Владение и перемещение значений» в функции decide. Он читает GameState, проверяет допустимые ходы и возвращает Direction. Посмотрите, как изучаемая конструкция участвует в выборе направления. Просмотр ответа отмечается отдельно и не завершает урок.",
+      "concepts": [
+        "владение",
+        "перемещение",
+        "значение"
+      ],
+      "prerequisites": [
+        "rust-20-coordinates"
+      ],
+      "estimated_minutes": 16
+    },
+    {
+      "id": "rust-22-let",
+      "order": 22,
+      "chapter_id": "chapter-06",
+      "title": "Copy и Clone",
+      "description": "Copy копирует простые значения, Clone создаёт явную копию.",
+      "learning_goal": "Сравните копирование Position и клонирование Vec.",
+      "theory": "Малые типы вроде `Position` и `Direction` реализуют Copy: присваивание копирует их значение. `Vec` не Copy, потому что владеет динамической памятью; для отдельной копии используют `clone()`. Выбирайте копирование осознанно и не клонируйте большие коллекции без необходимости. Частая ошибка — ожидать, что любой тип автоматически копируется.",
+      "example_code": "fn decide(s:&GameState)->Direction{let foods=s.food.clone();let Some(f)=foods.iter().copied().min_by_key(|p|s.head().manhattan_distance(*p))else{return s.direction();};let mut b=s.direction();let mut score=u64::MAX;for d in s.safe_directions(){if let Some(p)=s.head().stepped(d){let x=p.manhattan_distance(f);if x<score{score=x;b=d;}}}b}",
+      "task": "Измените настоящий Rust-исходник так, чтобы выполнить цель: Сравните копирование Position и клонирование Vec. Скомпилируйте код, понаблюдайте за змейкой и нажмите «Проверить решение». Проверка оценивает фактическое движение, а не сравнивает исходник с эталоном.",
+      "starter_code": "fn decide(state: &GameState) -> Direction {\n    // Сравните копирование Position и клонирование Vec.\n    state.direction()\n}",
+      "scenarios": [
+        {
+          "scenario_id": "demo-line",
+          "role": "demonstration"
+        },
+        {
+          "scenario_id": "open-main",
+          "role": "primary"
+        },
+        {
+          "scenario_id": "open-alt",
+          "role": "additional"
+        }
+      ],
+      "criteria": [
+        {
+          "id": "open-main-runs",
+          "description": "Алгоритм исполняется без runtime-ошибки.",
+          "scenario_id": "open-main",
+          "rule": {
+            "type": "valid_execution"
+          }
+        },
+        {
+          "id": "open-main-food",
+          "description": "Змейка получает не менее одного объекта еды.",
+          "scenario_id": "open-main",
+          "rule": {
+            "type": "food_eaten",
+            "minimum": 1
+          }
+        },
+        {
+          "id": "open-alt-runs",
+          "description": "Алгоритм исполняется без runtime-ошибки.",
+          "scenario_id": "open-alt",
+          "rule": {
+            "type": "valid_execution"
+          }
+        },
+        {
+          "id": "open-alt-food",
+          "description": "Змейка получает не менее одного объекта еды.",
+          "scenario_id": "open-alt",
+          "rule": {
+            "type": "food_eaten",
+            "minimum": 1
+          }
+        }
+      ],
+      "hints": [
+        {
+          "level": 1,
+          "text": "Copy копирует простые значения, Clone создаёт явную копию. Сравните копирование Position и клонирование Vec."
+        },
+        {
+          "level": 2,
+          "text": "Используйте ближайшую еду и проверьте ход через state.is_safe(direction)."
+        },
+        {
+          "level": 3,
+          "text": "Сравните расстояние от следующей клетки до еды; head().stepped(direction) возвращает Option<Position>."
+        },
+        {
+          "level": 4,
+          "text": "Среди безопасных ходов выберите ход с минимальным расстоянием до еды; без еды продолжайте текущее направление."
+        }
+      ],
+      "solution_code": "fn decide(s:&GameState)->Direction{let foods=s.food.clone();let Some(f)=foods.iter().copied().min_by_key(|p|s.head().manhattan_distance(*p))else{return s.direction();};let mut b=s.direction();let mut score=u64::MAX;for d in s.safe_directions(){if let Some(p)=s.head().stepped(d){let x=p.manhattan_distance(f);if x<score{score=x;b=d;}}}b}",
+      "solution_explanation": "Эталон применяет тему «Copy и Clone» в функции decide. Он читает GameState, проверяет допустимые ходы и возвращает Direction. Посмотрите, как изучаемая конструкция участвует в выборе направления. Просмотр ответа отмечается отдельно и не завершает урок.",
+      "concepts": [
+        "Copy",
+        "Clone",
+        "копия"
+      ],
+      "prerequisites": [
+        "rust-21-start"
+      ],
+      "estimated_minutes": 16
+    },
+    {
+      "id": "rust-23-types",
+      "order": 23,
+      "chapter_id": "chapter-06",
+      "title": "Ссылки и заимствование",
+      "description": "Ссылка даёт временный доступ без передачи владения.",
+      "learning_goal": "Передайте наблюдение помощнику через &GameState.",
+      "theory": "Ссылка `&T` даёт временно прочитать значение, не забирая владение. Алгоритм получает `&GameState`, потому что поле должно остаться у ядра; пользовательский код не может изменить его напрямую. Ссылка `&mut T` нужна для временного изменения принадлежащего вам значения, но здесь она не требуется. Частая ошибка — пытаться вернуть ссылку на временную локальную переменную.",
+      "example_code": "fn closest(items:&[Position],head:Position)->Option<Position>{items.iter().copied().min_by_key(|p|head.manhattan_distance(*p))}fn decide(s:&GameState)->Direction{let Some(f)=closest(&s.food,s.head())else{return s.direction();};let mut b=s.direction();let mut score=u64::MAX;for d in s.safe_directions(){if let Some(p)=s.head().stepped(d){let x=p.manhattan_distance(f);if x<score{score=x;b=d;}}}b}",
+      "task": "Измените настоящий Rust-исходник так, чтобы выполнить цель: Передайте наблюдение помощнику через &GameState. Скомпилируйте код, понаблюдайте за змейкой и нажмите «Проверить решение». Проверка оценивает фактическое движение, а не сравнивает исходник с эталоном.",
+      "starter_code": "fn decide(state: &GameState) -> Direction {\n    // Передайте наблюдение помощнику через &GameState.\n    state.direction()\n}",
+      "scenarios": [
+        {
+          "scenario_id": "demo-line",
+          "role": "demonstration"
+        },
+        {
+          "scenario_id": "open-main",
+          "role": "primary"
+        },
+        {
+          "scenario_id": "open-alt",
+          "role": "additional"
+        }
+      ],
+      "criteria": [
+        {
+          "id": "open-main-runs",
+          "description": "Алгоритм исполняется без runtime-ошибки.",
+          "scenario_id": "open-main",
+          "rule": {
+            "type": "valid_execution"
+          }
+        },
+        {
+          "id": "open-main-food",
+          "description": "Змейка получает не менее одного объекта еды.",
+          "scenario_id": "open-main",
+          "rule": {
+            "type": "food_eaten",
+            "minimum": 1
+          }
+        },
+        {
+          "id": "open-alt-runs",
+          "description": "Алгоритм исполняется без runtime-ошибки.",
+          "scenario_id": "open-alt",
+          "rule": {
+            "type": "valid_execution"
+          }
+        },
+        {
+          "id": "open-alt-food",
+          "description": "Змейка получает не менее одного объекта еды.",
+          "scenario_id": "open-alt",
+          "rule": {
+            "type": "food_eaten",
+            "minimum": 1
+          }
+        }
+      ],
+      "hints": [
+        {
+          "level": 1,
+          "text": "Ссылка даёт временный доступ без передачи владения. Передайте наблюдение помощнику через &GameState."
+        },
+        {
+          "level": 2,
+          "text": "Используйте ближайшую еду и проверьте ход через state.is_safe(direction)."
+        },
+        {
+          "level": 3,
+          "text": "Сравните расстояние от следующей клетки до еды; head().stepped(direction) возвращает Option<Position>."
+        },
+        {
+          "level": 4,
+          "text": "Среди безопасных ходов выберите ход с минимальным расстоянием до еды; без еды продолжайте текущее направление."
+        }
+      ],
+      "solution_code": "fn closest(items:&[Position],head:Position)->Option<Position>{items.iter().copied().min_by_key(|p|head.manhattan_distance(*p))}fn decide(s:&GameState)->Direction{let Some(f)=closest(&s.food,s.head())else{return s.direction();};let mut b=s.direction();let mut score=u64::MAX;for d in s.safe_directions(){if let Some(p)=s.head().stepped(d){let x=p.manhattan_distance(f);if x<score{score=x;b=d;}}}b}",
+      "solution_explanation": "Эталон применяет тему «Ссылки и заимствование» в функции decide. Он читает GameState, проверяет допустимые ходы и возвращает Direction. Посмотрите, как изучаемая конструкция участвует в выборе направления. Просмотр ответа отмечается отдельно и не завершает урок.",
+      "concepts": [
+        "ссылка",
+        "заимствование",
+        "&"
+      ],
+      "prerequisites": [
+        "rust-22-let"
+      ],
+      "estimated_minutes": 16
+    },
+    {
+      "id": "rust-24-coordinates",
+      "order": 24,
+      "chapter_id": "chapter-06",
+      "title": "Срезы и коллекции по ссылке",
+      "description": "Срез — ссылка на часть последовательности.",
+      "learning_goal": "Примите позиции как &[Position].",
+      "theory": "Срез `&[T]` — ссылка на часть последовательности без передачи владения. Параметр `items: &[Position]` принимает разные векторы и массивы как только читаемый список. Используйте `.iter()` для последовательного просмотра. Частая ошибка — пытаться добавлять элементы в срез: размером владеет исходная коллекция.",
+      "example_code": "fn decide(s:&GameState)->Direction{let Some(f)=s.nearest_food()else{return s.direction();};s.safe_directions().into_iter().filter_map(|d|s.head().stepped(d).map(|p|(d,p.manhattan_distance(f)))).min_by_key(|(d,x)|(*x,rank(*d))).map(|(d,_)|d).unwrap_or(s.direction())}fn rank(d:Direction)->u8{match d{Direction::Up=>0,Direction::Right=>1,Direction::Down=>2,Direction::Left=>3}}",
+      "task": "Измените настоящий Rust-исходник так, чтобы выполнить цель: Примите позиции как &[Position]. Скомпилируйте код, понаблюдайте за змейкой и нажмите «Проверить решение». Проверка оценивает фактическое движение, а не сравнивает исходник с эталоном.",
+      "starter_code": "fn decide(state: &GameState) -> Direction {\n    // Примите позиции как &[Position].\n    state.direction()\n}",
+      "scenarios": [
+        {
+          "scenario_id": "demo-line",
+          "role": "demonstration"
+        },
+        {
+          "scenario_id": "open-main",
+          "role": "primary"
+        },
+        {
+          "scenario_id": "open-alt",
+          "role": "additional"
+        }
+      ],
+      "criteria": [
+        {
+          "id": "open-main-runs",
+          "description": "Алгоритм исполняется без runtime-ошибки.",
+          "scenario_id": "open-main",
+          "rule": {
+            "type": "valid_execution"
+          }
+        },
+        {
+          "id": "open-main-food",
+          "description": "Змейка получает не менее одного объекта еды.",
+          "scenario_id": "open-main",
+          "rule": {
+            "type": "food_eaten",
+            "minimum": 1
+          }
+        },
+        {
+          "id": "open-alt-runs",
+          "description": "Алгоритм исполняется без runtime-ошибки.",
+          "scenario_id": "open-alt",
+          "rule": {
+            "type": "valid_execution"
+          }
+        },
+        {
+          "id": "open-alt-food",
+          "description": "Змейка получает не менее одного объекта еды.",
+          "scenario_id": "open-alt",
+          "rule": {
+            "type": "food_eaten",
+            "minimum": 1
+          }
+        }
+      ],
+      "hints": [
+        {
+          "level": 1,
+          "text": "Срез — ссылка на часть последовательности. Примите позиции как &[Position]."
+        },
+        {
+          "level": 2,
+          "text": "Используйте ближайшую еду и проверьте ход через state.is_safe(direction)."
+        },
+        {
+          "level": 3,
+          "text": "Сравните расстояние от следующей клетки до еды; head().stepped(direction) возвращает Option<Position>."
+        },
+        {
+          "level": 4,
+          "text": "Среди безопасных ходов выберите ход с минимальным расстоянием до еды; без еды продолжайте текущее направление."
+        }
+      ],
+      "solution_code": "fn decide(s:&GameState)->Direction{let Some(f)=s.nearest_food()else{return s.direction();};s.safe_directions().into_iter().filter_map(|d|s.head().stepped(d).map(|p|(d,p.manhattan_distance(f)))).min_by_key(|(d,x)|(*x,rank(*d))).map(|(d,_)|d).unwrap_or(s.direction())}fn rank(d:Direction)->u8{match d{Direction::Up=>0,Direction::Right=>1,Direction::Down=>2,Direction::Left=>3}}",
+      "solution_explanation": "Эталон применяет тему «Срезы и коллекции по ссылке» в функции decide. Он читает GameState, проверяет допустимые ходы и возвращает Direction. Посмотрите, как изучаемая конструкция участвует в выборе направления. Просмотр ответа отмечается отдельно и не завершает урок.",
+      "concepts": [
+        "срез",
+        "&[T]",
+        "коллекция"
+      ],
+      "prerequisites": [
+        "rust-23-types"
+      ],
+      "estimated_minutes": 16
+    }
+  ]
+}

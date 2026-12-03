@@ -3,10 +3,23 @@ name = "rust-arena-client"
 version = "0.1.0"
 edition = "2021"
 rust-version = "1.97"
-description = "Отладочный клиент Rust Arena"
+description = "Клиент и Мастерская Rust Arena"
 license = "MIT"
 
 [dependencies]
+academy-core = { path = "../academy-core" }
 arena-core = { path = "../arena-core" }
+network-protocol = { path = "../network-protocol" }
 rust-arena-bot-engine = { path = "../bot-engine" }
 macroquad = "0.4.14"
+egui-macroquad = { version = "=0.17.3", default-features = false }
+egui_extras = { version = "=0.31.1", default-features = false, features = ["syntect"] }
+tokio = { version = "1.48", features = ["rt", "sync", "time", "macros"] }
+tokio-tungstenite = "0.29"
+futures-util = "0.3"
+serde_json = "1.0"
+serde = { version = "1.0", features = ["derive"] }
+uuid = { version = "1.29.3", features = ["v4", "serde"] }
+
+[dev-dependencies]
+tempfile = "3.27"

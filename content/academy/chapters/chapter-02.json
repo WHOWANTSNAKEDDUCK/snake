@@ -1,0 +1,373 @@
+{
+  "id": "chapter-02",
+  "order": 2,
+  "title": "Принятие решений",
+  "description": "Свяжите сравнения и ветвление с выбором хода.",
+  "outcome": "Змейка выбирает ход по положению еды.",
+  "lessons": [
+    {
+      "id": "rust-05-start",
+      "order": 5,
+      "chapter_id": "chapter-02",
+      "title": "Булевы значения и сравнения",
+      "description": "Сравнение возвращает bool: true или false.",
+      "learning_goal": "Используйте сравнение для выбора хода.",
+      "theory": "Сравнение `a > b`, `a == b` или `a != b` создаёт булево значение типа `bool`: `true` либо `false`. Например, `food.x > head.x` проверяет, находится ли еда правее головы. Храните такое условие в переменной и используйте при выборе хода. Частая ошибка — сравнивать числа знаком `=`: одиночный `=` присваивает значение.",
+      "example_code": "fn decide(s:&GameState)->Direction{let food=s.nearest_food();let is_right=food.is_some_and(|p|p.x>s.head().x);if is_right&&s.is_safe(Direction::Right){Direction::Right}else if food.is_some_and(|p|p.y>s.head().y)&&s.is_safe(Direction::Down){Direction::Down}else{s.direction()}}",
+      "task": "Измените настоящий Rust-исходник так, чтобы выполнить цель: Используйте сравнение для выбора хода. Скомпилируйте код, понаблюдайте за змейкой и нажмите «Проверить решение». Проверка оценивает фактическое движение, а не сравнивает исходник с эталоном.",
+      "starter_code": "fn decide(state: &GameState) -> Direction {\n    // Используйте сравнение для выбора хода.\n    state.direction()\n}",
+      "scenarios": [
+        {
+          "scenario_id": "demo-line",
+          "role": "demonstration"
+        },
+        {
+          "scenario_id": "open-main",
+          "role": "primary"
+        },
+        {
+          "scenario_id": "open-alt",
+          "role": "additional"
+        }
+      ],
+      "criteria": [
+        {
+          "id": "open-main-runs",
+          "description": "Алгоритм исполняется без runtime-ошибки.",
+          "scenario_id": "open-main",
+          "rule": {
+            "type": "valid_execution"
+          }
+        },
+        {
+          "id": "open-main-food",
+          "description": "Змейка получает не менее одного объекта еды.",
+          "scenario_id": "open-main",
+          "rule": {
+            "type": "food_eaten",
+            "minimum": 1
+          }
+        },
+        {
+          "id": "open-alt-runs",
+          "description": "Алгоритм исполняется без runtime-ошибки.",
+          "scenario_id": "open-alt",
+          "rule": {
+            "type": "valid_execution"
+          }
+        },
+        {
+          "id": "open-alt-food",
+          "description": "Змейка получает не менее одного объекта еды.",
+          "scenario_id": "open-alt",
+          "rule": {
+            "type": "food_eaten",
+            "minimum": 1
+          }
+        }
+      ],
+      "hints": [
+        {
+          "level": 1,
+          "text": "Сравнение возвращает bool: true или false. Используйте сравнение для выбора хода."
+        },
+        {
+          "level": 2,
+          "text": "Используйте ближайшую еду и проверьте ход через state.is_safe(direction)."
+        },
+        {
+          "level": 3,
+          "text": "Сравните расстояние от следующей клетки до еды; head().stepped(direction) возвращает Option<Position>."
+        },
+        {
+          "level": 4,
+          "text": "Среди безопасных ходов выберите ход с минимальным расстоянием до еды; без еды продолжайте текущее направление."
+        }
+      ],
+      "solution_code": "fn decide(s:&GameState)->Direction{let food=s.nearest_food();let is_right=food.is_some_and(|p|p.x>s.head().x);if is_right&&s.is_safe(Direction::Right){Direction::Right}else if food.is_some_and(|p|p.y>s.head().y)&&s.is_safe(Direction::Down){Direction::Down}else{s.direction()}}",
+      "solution_explanation": "Эталон применяет тему «Булевы значения и сравнения» в функции decide. Он читает GameState, проверяет допустимые ходы и возвращает Direction. Посмотрите, как изучаемая конструкция участвует в выборе направления. Просмотр ответа отмечается отдельно и не завершает урок.",
+      "concepts": [
+        "bool",
+        "сравнение",
+        "условие"
+      ],
+      "prerequisites": [
+        "rust-04-coordinates"
+      ],
+      "estimated_minutes": 13
+    },
+    {
+      "id": "rust-06-let",
+      "order": 6,
+      "chapter_id": "chapter-02",
+      "title": "Условия if и else",
+      "description": "if выбирает ветку программы по условию.",
+      "learning_goal": "Добавьте альтернативное действие через else.",
+      "theory": "`if условие { ... } else { ... }` выбирает одну из ветвей. В Rust `if` — выражение: обе ветви могут вернуть Direction, если их типы совпадают. Для змейки сначала проверьте, где еда, затем проверьте `state.is_safe(direction)`. Частая ошибка — забыть `else` там, где результат ветвления должен быть значением.",
+      "example_code": "fn decide(s:&GameState)->Direction{let Some(food)=s.nearest_food()else{return s.direction();};if food.x>s.head().x&&s.is_safe(Direction::Right){Direction::Right}else if food.y>s.head().y&&s.is_safe(Direction::Down){Direction::Down}else{s.safe_directions().into_iter().min_by_key(|d|s.head().stepped(*d).map(|p|p.manhattan_distance(food)).unwrap_or(u64::MAX)).unwrap_or(s.direction())}}",
+      "task": "Измените настоящий Rust-исходник так, чтобы выполнить цель: Добавьте альтернативное действие через else. Скомпилируйте код, понаблюдайте за змейкой и нажмите «Проверить решение». Проверка оценивает фактическое движение, а не сравнивает исходник с эталоном.",
+      "starter_code": "fn decide(state: &GameState) -> Direction {\n    // Добавьте альтернативное действие через else.\n    state.direction()\n}",
+      "scenarios": [
+        {
+          "scenario_id": "demo-line",
+          "role": "demonstration"
+        },
+        {
+          "scenario_id": "open-main",
+          "role": "primary"
+        },
+        {
+          "scenario_id": "open-alt",
+          "role": "additional"
+        }
+      ],
+      "criteria": [
+        {
+          "id": "open-main-runs",
+          "description": "Алгоритм исполняется без runtime-ошибки.",
+          "scenario_id": "open-main",
+          "rule": {
+            "type": "valid_execution"
+          }
+        },
+        {
+          "id": "open-main-food",
+          "description": "Змейка получает не менее одного объекта еды.",
+          "scenario_id": "open-main",
+          "rule": {
+            "type": "food_eaten",
+            "minimum": 1
+          }
+        },
+        {
+          "id": "open-alt-runs",
+          "description": "Алгоритм исполняется без runtime-ошибки.",
+          "scenario_id": "open-alt",
+          "rule": {
+            "type": "valid_execution"
+          }
+        },
+        {
+          "id": "open-alt-food",
+          "description": "Змейка получает не менее одного объекта еды.",
+          "scenario_id": "open-alt",
+          "rule": {
+            "type": "food_eaten",
+            "minimum": 1
+          }
+        }
+      ],
+      "hints": [
+        {
+          "level": 1,
+          "text": "if выбирает ветку программы по условию. Добавьте альтернативное действие через else."
+        },
+        {
+          "level": 2,
+          "text": "Используйте ближайшую еду и проверьте ход через state.is_safe(direction)."
+        },
+        {
+          "level": 3,
+          "text": "Сравните расстояние от следующей клетки до еды; head().stepped(direction) возвращает Option<Position>."
+        },
+        {
+          "level": 4,
+          "text": "Среди безопасных ходов выберите ход с минимальным расстоянием до еды; без еды продолжайте текущее направление."
+        }
+      ],
+      "solution_code": "fn decide(s:&GameState)->Direction{let Some(food)=s.nearest_food()else{return s.direction();};if food.x>s.head().x&&s.is_safe(Direction::Right){Direction::Right}else if food.y>s.head().y&&s.is_safe(Direction::Down){Direction::Down}else{s.safe_directions().into_iter().min_by_key(|d|s.head().stepped(*d).map(|p|p.manhattan_distance(food)).unwrap_or(u64::MAX)).unwrap_or(s.direction())}}",
+      "solution_explanation": "Эталон применяет тему «Условия if и else» в функции decide. Он читает GameState, проверяет допустимые ходы и возвращает Direction. Посмотрите, как изучаемая конструкция участвует в выборе направления. Просмотр ответа отмечается отдельно и не завершает урок.",
+      "concepts": [
+        "if",
+        "else",
+        "ветка"
+      ],
+      "prerequisites": [
+        "rust-05-start"
+      ],
+      "estimated_minutes": 13
+    },
+    {
+      "id": "rust-07-types",
+      "order": 7,
+      "chapter_id": "chapter-02",
+      "title": "Логические операторы",
+      "description": "&& и || объединяют проверки, ! меняет логическое значение.",
+      "learning_goal": "Сочетайте цель и безопасность хода.",
+      "theory": "Оператор `&&` означает «и», `||` — «или», `!` — отрицание. Например, ход вправо подходит, если еда правее головы **и** клетка безопасна: `food.x > head.x && state.is_safe(Direction::Right)`. Проверки выполняются слева направо и могут останавливаться раньше. Частая ошибка — использовать `&` вместо логического `&&`.",
+      "example_code": "fn decide(s:&GameState)->Direction{let Some(food)=s.nearest_food()else{return s.direction();};let right=food.x>s.head().x&&s.is_safe(Direction::Right);let down=food.y>s.head().y&&s.is_safe(Direction::Down);if right{Direction::Right}else if down{Direction::Down}else{s.safe_directions().into_iter().min_by_key(|d|s.head().stepped(*d).map(|p|p.manhattan_distance(food)).unwrap_or(u64::MAX)).unwrap_or(s.direction())}}",
+      "task": "Измените настоящий Rust-исходник так, чтобы выполнить цель: Сочетайте цель и безопасность хода. Скомпилируйте код, понаблюдайте за змейкой и нажмите «Проверить решение». Проверка оценивает фактическое движение, а не сравнивает исходник с эталоном.",
+      "starter_code": "fn decide(state: &GameState) -> Direction {\n    // Сочетайте цель и безопасность хода.\n    state.direction()\n}",
+      "scenarios": [
+        {
+          "scenario_id": "demo-line",
+          "role": "demonstration"
+        },
+        {
+          "scenario_id": "open-main",
+          "role": "primary"
+        },
+        {
+          "scenario_id": "open-alt",
+          "role": "additional"
+        }
+      ],
+      "criteria": [
+        {
+          "id": "open-main-runs",
+          "description": "Алгоритм исполняется без runtime-ошибки.",
+          "scenario_id": "open-main",
+          "rule": {
+            "type": "valid_execution"
+          }
+        },
+        {
+          "id": "open-main-food",
+          "description": "Змейка получает не менее одного объекта еды.",
+          "scenario_id": "open-main",
+          "rule": {
+            "type": "food_eaten",
+            "minimum": 1
+          }
+        },
+        {
+          "id": "open-alt-runs",
+          "description": "Алгоритм исполняется без runtime-ошибки.",
+          "scenario_id": "open-alt",
+          "rule": {
+            "type": "valid_execution"
+          }
+        },
+        {
+          "id": "open-alt-food",
+          "description": "Змейка получает не менее одного объекта еды.",
+          "scenario_id": "open-alt",
+          "rule": {
+            "type": "food_eaten",
+            "minimum": 1
+          }
+        }
+      ],
+      "hints": [
+        {
+          "level": 1,
+          "text": "&& и || объединяют проверки, ! меняет логическое значение. Сочетайте цель и безопасность хода."
+        },
+        {
+          "level": 2,
+          "text": "Используйте ближайшую еду и проверьте ход через state.is_safe(direction)."
+        },
+        {
+          "level": 3,
+          "text": "Сравните расстояние от следующей клетки до еды; head().stepped(direction) возвращает Option<Position>."
+        },
+        {
+          "level": 4,
+          "text": "Среди безопасных ходов выберите ход с минимальным расстоянием до еды; без еды продолжайте текущее направление."
+        }
+      ],
+      "solution_code": "fn decide(s:&GameState)->Direction{let Some(food)=s.nearest_food()else{return s.direction();};let right=food.x>s.head().x&&s.is_safe(Direction::Right);let down=food.y>s.head().y&&s.is_safe(Direction::Down);if right{Direction::Right}else if down{Direction::Down}else{s.safe_directions().into_iter().min_by_key(|d|s.head().stepped(*d).map(|p|p.manhattan_distance(food)).unwrap_or(u64::MAX)).unwrap_or(s.direction())}}",
+      "solution_explanation": "Эталон применяет тему «Логические операторы» в функции decide. Он читает GameState, проверяет допустимые ходы и возвращает Direction. Посмотрите, как изучаемая конструкция участвует в выборе направления. Просмотр ответа отмечается отдельно и не завершает урок.",
+      "concepts": [
+        "&&",
+        "||",
+        "логика"
+      ],
+      "prerequisites": [
+        "rust-06-let"
+      ],
+      "estimated_minutes": 13
+    },
+    {
+      "id": "rust-08-coordinates",
+      "order": 8,
+      "chapter_id": "chapter-02",
+      "title": "Конструкция match",
+      "description": "match явно разбирает варианты перечисления.",
+      "learning_goal": "Разберите Direction и задайте запасной вариант.",
+      "theory": "`match` разбирает варианты значения и требует покрыть их все. Можно сопоставить направление или пару сравнений: `match (dx > 0, dy > 0) { ... }`. Каждая ветвь выражения должна возвращать одинаковый тип, здесь Direction. Частая ошибка — забыть вариант; запасной шаблон `_` покрывает остальные случаи.",
+      "example_code": "fn decide(s:&GameState)->Direction{let Some(food)=s.nearest_food()else{return s.direction();};let target=match(food.x>s.head().x,food.y>s.head().y){(true,_)=>Direction::Right,(false,true)=>Direction::Down,(false,false)=>s.direction()};if s.is_safe(target){target}else{s.safe_directions().into_iter().min_by_key(|d|s.head().stepped(*d).map(|p|p.manhattan_distance(food)).unwrap_or(u64::MAX)).unwrap_or(s.direction())}}",
+      "task": "Измените настоящий Rust-исходник так, чтобы выполнить цель: Разберите Direction и задайте запасной вариант. Скомпилируйте код, понаблюдайте за змейкой и нажмите «Проверить решение». Проверка оценивает фактическое движение, а не сравнивает исходник с эталоном.",
+      "starter_code": "fn decide(state: &GameState) -> Direction {\n    // Разберите Direction и задайте запасной вариант.\n    state.direction()\n}",
+      "scenarios": [
+        {
+          "scenario_id": "demo-line",
+          "role": "demonstration"
+        },
+        {
+          "scenario_id": "open-main",
+          "role": "primary"
+        },
+        {
+          "scenario_id": "open-alt",
+          "role": "additional"
+        }
+      ],
+      "criteria": [
+        {
+          "id": "open-main-runs",
+          "description": "Алгоритм исполняется без runtime-ошибки.",
+          "scenario_id": "open-main",
+          "rule": {
+            "type": "valid_execution"
+          }
+        },
+        {
+          "id": "open-main-food",
+          "description": "Змейка получает не менее одного объекта еды.",
+          "scenario_id": "open-main",
+          "rule": {
+            "type": "food_eaten",
+            "minimum": 1
+          }
+        },
+        {
+          "id": "open-alt-runs",
+          "description": "Алгоритм исполняется без runtime-ошибки.",
+          "scenario_id": "open-alt",
+          "rule": {
+            "type": "valid_execution"
+          }
+        },
+        {
+          "id": "open-alt-food",
+          "description": "Змейка получает не менее одного объекта еды.",
+          "scenario_id": "open-alt",
+          "rule": {
+            "type": "food_eaten",
+            "minimum": 1
+          }
+        }
+      ],
+      "hints": [
+        {
+          "level": 1,
+          "text": "match явно разбирает варианты перечисления. Разберите Direction и задайте запасной вариант."
+        },
+        {
+          "level": 2,
+          "text": "Используйте ближайшую еду и проверьте ход через state.is_safe(direction)."
+        },
+        {
+          "level": 3,
+          "text": "Сравните расстояние от следующей клетки до еды; head().stepped(direction) возвращает Option<Position>."
+        },
+        {
+          "level": 4,
+          "text": "Среди безопасных ходов выберите ход с минимальным расстоянием до еды; без еды продолжайте текущее направление."
+        }
+      ],
+      "solution_code": "fn decide(s:&GameState)->Direction{let Some(food)=s.nearest_food()else{return s.direction();};let target=match(food.x>s.head().x,food.y>s.head().y){(true,_)=>Direction::Right,(false,true)=>Direction::Down,(false,false)=>s.direction()};if s.is_safe(target){target}else{s.safe_directions().into_iter().min_by_key(|d|s.head().stepped(*d).map(|p|p.manhattan_distance(food)).unwrap_or(u64::MAX)).unwrap_or(s.direction())}}",
+      "solution_explanation": "Эталон применяет тему «Конструкция match» в функции decide. Он читает GameState, проверяет допустимые ходы и возвращает Direction. Посмотрите, как изучаемая конструкция участвует в выборе направления. Просмотр ответа отмечается отдельно и не завершает урок.",
+      "concepts": [
+        "match",
+        "enum",
+        "варианты"
+      ],
+      "prerequisites": [
+        "rust-07-types"
+      ],
+      "estimated_minutes": 13
+    }
+  ]
+}

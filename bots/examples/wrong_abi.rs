@@ -1,5 +1,5 @@
 #[unsafe(no_mangle)]
-pub extern "C" fn abi_version() -> i32 { 2 }
+pub extern "C" fn abi_version() -> i32 { 99 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn decide(

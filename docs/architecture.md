@@ -1,78 +1,109 @@
 # Архитектура Rust Arena
 
-## Реализовано в workspace
+## Реализовано
 
-- `crates/arena-core` — детерминированная многопользовательская модель, столкновения, еда, события, fixed-step цикл и read-only наблюдения. Он не зависит от интерфейса и исполнительной среды.
-- `crates/bot-engine` — вызов локального `rustc`, диагностики, временный ABI v1 и отдельный Wasmtime runtime для каждого алгоритма.
-- `crates/client` — Macroquad-отрисовка, четыре доверенных Native-бота и выбор пользовательского WASM-файла через `--bot`.
+- `arena-core` — детерминированная модель арены, состояния и действия, одновременные шаги, еда, столкновения, события, учебные сценарии и копии `BotObservation`.
+- `snake-sdk` — самостоятельные неизменяемые типы и методы для пользовательских алгоритмов. Не зависит от `arena-core`, Wasmtime или Macroquad.
+- `bot-engine` — локальная компиляция Legacy ABI v1 или Snake SDK ABI v2, типизированные диагностики, проверка модулей и ограниченный Wasmtime runtime.
+- `client` — Macroquad renderer, оболочка egui, редактор, пользовательские файлы, worker компиляции, тренировочная сессия и связь наблюдений с Native/WASM экземплярами.
 
-Исходники и тесты этих crates созданы. Из-за отсутствия `rustc`, `cargo` и Git в рабочем окружении Stage 02 пока не прошёл фактическую проверку сборки или исполнения; см. `docs/development_log.md`.
+Реализованная Мастерская — локальная среда. Академия, WASI, прогресс, сетевое взаимодействие и сервер не входят в текущую реализацию.
 
-```mermaid
-flowchart LR
-    Native[Доверенные Native-боты\ncrates/client] -->|Direction| Client[Клиент]
-    User[Локальный Rust-файл] --> Compiler[bot-engine / rustc]
-    Compiler -->|WASM + diagnostics| Runtime[bot-engine / Wasmtime]
-    Core[arena-core] -->|BotObservation snapshot| Client
-    Client -->|BotInput ABI v1| Runtime
-    Runtime -->|Direction или typed error| Client
-    Client -->|BotAction batch + failures| Core
-    Core -->|ArenaSnapshot + events| Client
-    Client --> Renderer[Macroquad renderer]
-```
-
-## Границы и зависимости
+## Зависимости и границы
 
 ```mermaid
 graph TD
     Core[arena-core]
+    SDK[snake-sdk]
     Engine[bot-engine]
     Client[client]
-    Rustc[локальный rustc]
+    Workshop[workshop modules]
+    Editor[editor / document storage]
+    Worker[compile worker]
+    Session[training session]
+    Egui[egui-macroquad 0.17.3 / egui 0.31.1]
+    Rustc[локальные rustc и Cargo]
     Wasmtime[Wasmtime 51]
     Macroquad[Macroquad]
     Client --> Core
     Client --> Engine
+    Client --> Macroquad
+    Client --> Workshop
+    Workshop --> Editor
+    Workshop --> Worker
+    Workshop --> Session
+    Workshop --> Egui
     Engine --> Core
+    Engine --> SDK
     Engine --> Rustc
     Engine --> Wasmtime
-    Client --> Macroquad
+    SDK --> Serde[Serde / JSON]
 ```
 
-`arena-core` остаётся самостоятельным: ему неизвестны Wasmtime и `bot-engine`. `bot-engine` использует `arena-core` только для преобразования копии `BotObservation` в компактный ввод ABI; игровая модель не вызывает исполнительный слой. `client` компилирует файл до игрового цикла, инстанцирует бота, собирает решения всех активных змеек из одного состояния, затем одним вызовом передаёт команды и дисквалифицированные ID ядру.
+`arena-core` не зависит от SDK, графики или исполнения ботов. `snake-sdk` описывает копию состояния и эвристические запросы, но не содержит симуляцию. `bot-engine` адаптирует `BotObservation` к `GameState`, сериализует ABI v2 и запускает модуль. Клиент координирует всех участников и передаёт ядру единый набор решений.
 
-В workspace пока нет пустых заготовок серверного, сетевого, SDK- или академического пакетов.
-
-## Жизненный цикл тика
+## Цикл логического шага
 
 ```mermaid
 sequenceDiagram
     participant Client as client
     participant Core as arena-core
     participant Native as Native bots
-    participant Wasm as Wasmtime bot
-    Client->>Core: observe(id) для каждого активного ID
-    Core-->>Client: копии одного pre-step состояния
-    Client->>Native: decide(observation)
-    Client->>Wasm: decide(BotInput), один вызов на активного бота
-    Native-->>Client: Direction
-    Wasm-->>Client: Direction или runtime error
-    Client->>Core: step_with_disqualified(actions, failed_ids)
-    Core->>Core: проверка набора команд до мутации
-    Core->>Core: одновременное разрешение движения/столкновений
-    Core-->>Client: StepReport, events, ArenaSnapshot
+    participant Engine as bot-engine
+    participant Guest as WASM bot
+    Client->>Core: observe(id) для каждого активного участника
+    Core-->>Client: read-only копии одного pre-step состояния
+    Client->>Native: decide(BotObservation)
+    Client->>Engine: decide_observation(BotObservation)
+    Engine->>Engine: ABI v1: BotInput / ABI v2: GameState JSON
+    Engine->>Guest: alloc, записать память, decide, dealloc
+    Guest-->>Engine: код направления
+    Engine-->>Client: Direction или типизированная ошибка
+    Client->>Core: step_with_disqualified(успешные действия, ошибки)
+    Core->>Core: одновременно разрешить перемещения и столкновения
+    Core-->>Client: события и ArenaSnapshot
 ```
 
-Runtime-ошибка не прерывает вычисление остальных ботов. Клиент передаёт failed ID вместе с успешными действиями; ядро дисквалифицирует таких участников в начале фазы применения шага и продолжает обычное разрешение хода. Подробная ошибка остаётся в состоянии клиента, а ядро хранит типизированную причину `DeathReason::BotFailure`.
+В клиенте редактор хранит revision документа; worker возвращает revision вместе с результатом компиляции. UI принимает только актуальный результат. Изменение кода приостанавливает тренировочную сессию и отменяет компиляцию предыдущего исходника. Сборка SDK выполняется в отдельном потоке; сам игровой тик остаётся синхронным и детерминированным.
 
-## Проверки пользовательского WASM
+Все решения строятся до изменения арены. Runtime-ошибка не прерывает другие боты: клиент отмечает отказавшие ID, а ядро применяет дисквалификацию в фазе одного шага. Подробность runtime-ошибки остаётся в клиенте; ядро записывает `DeathReason::BotFailure`.
 
-`BotCompiler` ограничивает исходный файл размером 64 КиБ, использует отдельный временный каталог, контролирует процесс rustc по таймауту 30 секунд и ограничивает сохраняемый вывод. Компиляция выполняется без Cargo и shell, с целью `wasm32-unknown-unknown`.
+## ABI и ограничения исполнения
 
-`BotEngine::load_module` ограничивает размер 2 МиБ, валидирует стандартные WASM-байты через Wasmtime, запрещает импорты и требует `abi_version() -> i32` и `decide(i32 × 6) -> i32`. `CompiledBot` создаёт отдельные `Store` и `Instance`. Fuel, память, таблица и стек ограничены `BotLimits`; WASI не предоставляется.
+ABI v1 принимает шесть `i32` и возвращает числовое направление. Он сохранён для ранее написанных модулей и запускается через `--bot`.
 
-Локальная компиляция не изолирует `include_*` и другие возможности чтения доступных файлов. Эти меры не являются достаточной изоляцией для публичного сервера. Для сетевого запуска требуются отдельный процесс и системные лимиты.
+ABI v2 передаёт JSON-копию SDK `GameState` через линейную память; `bot-engine` проверяет версию, сигнатуры, память, указатель и длину. Исполняется через `--sdk-bot`. Оба ABI имеют запрет импорта, WASI не подключается. Каждый участник получает отдельные `Store` и `Instance`; перезапуск создаёт новый экземпляр.
 
-## Запланированные компоненты
+Лимиты исполнения включают размер модуля и наблюдения, fuel, память, таблицы и стек. Компиляция SDK использует временный фиксированный Cargo-проект только с path-зависимостью `snake-sdk` и `--offline`. Локальная компиляция не изолирует `include_*` и другие возможности чтения доступных файлов. Wasmtime limits не заменяют процессную изоляцию и ограничения ОС, а compile-time работа и внутреннее компилирование модуля Wasmtime имеют собственные системные затраты.
 
-Полноценный Snake SDK должен скрыть низкоуровневый ABI и предоставить понятную Rust-модель состояния. Следующие этапы добавят редактор, проверку образовательных сценариев на пользовательском коде, сетевой протокол/сервер, полноценный интерфейс, аккаунты и прогресс. Ни одна из этих подсистем сейчас не входит в workspace.
+## Реализовано в Мастерской
+
+Клиент показывает навигационную оболочку, каталог сохранённых файлов и шести SDK-примеров, синтаксически подсвечиваемый многострочный редактор с нумерацией строк, диагностики, консоль, арену и инспектор наблюдения. Компиляция работает в отменяемом worker. Повторный запуск создаёт новые Wasmtime instances. Несуществующие разделы обозначаются как «В разработке» и не подменяют функциональность.
+
+## Следующие компоненты
+
+Следующий этап — Академия, которая сможет переиспользовать редактор, компилятор, события и фиксированные сценарии. Сетевой сервер, профиль и синхронизация остаются отдельными этапами; пустые crates под них не создаются.
+
+
+## Академия Rust (этап 05)
+
+Реализован academy-core, зависящий от arena-core, bot-engine, Serde и JSON-контента, но не от графики. Он валидирует manifest/главы/сценарии, вычисляет типизированные критерии, запускает независимые учебные матчи и сериализует локальный прогресс. Экран в client/workshop/academy.rs повторно использует редактор, compilation worker, TrainingSession и arena renderer. Фоновые compile/assessment операции привязаны к revision исходника, отменяемы и завершаются при закрытии приложения.
+
+```mermaid
+flowchart LR
+  Content[Версионированный JSON курса] --> AcademyCore[academy-core]
+  AcademyCore --> AcademyUI[Экран Академии]
+  AcademyUI --> ExistingEditor[Редактор Мастерской]
+  AcademyUI --> ExistingWorker[CompilationWorker]
+  ExistingWorker --> BotEngine[SDK компиляция и Wasmtime]
+  BotEngine --> Runner[academy-core runner]
+  Runner --> Arena[arena-core: обычные игровые шаги]
+  Runner --> Assessment[Измерения и критерии]
+  Assessment --> Progress[Локальный progress JSON]
+```
+
+Одна проверка компилирует конкретную ревизию один раз и переиспользует проверенный модуль; каждый сценарий получает новый Store/Instance и новую Arena. Отмена проверяется между тиками, Wasmtime fuel ограничивает отдельные вызовы. Серверное хранение и защищённая оценка не реализованы.
+
+## Локальный сетевой прототип
+
+Добавлены `network-protocol` и `arena-server`. Сервер владеет гостевыми комнатами, запускает `arena-core` с выбранной до старта доверенной стратегией Greedy, Survival или Wall Follower для каждого участника и рассылает полные снимки. Клиентская вкладка «Арена» отправляет команды лобби и отображает полученные данные. Пользовательские сетевые WASM-модули сервер отвергает; отдельного worker-процесса и устойчивых сессий пока нет. Локальный профиль хранится только на клиенте и не удостоверяет сетевую личность. Схема и ограничения описаны в `docs/network-architecture.md` и `docs/server-security.md`.

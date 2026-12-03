@@ -11,6 +11,9 @@ pub enum BotError {
     /// rustc отсутствует или не запускается.
     #[error("компилятор Rust не найден: {path}: {message}")]
     RustCompilerNotFound { path: PathBuf, message: String },
+    /// Cargo отсутствует или не запускается для компиляции через Snake SDK.
+    #[error("Cargo не найден: {path}: {message}")]
+    CargoNotFound { path: PathBuf, message: String },
     /// Найденный rustc использует beta/nightly канал вместо stable.
     #[error("для пользовательских ботов нужен stable rustc, найден `{0}`")]
     UnsupportedRustChannel(String),
@@ -34,6 +37,9 @@ pub enum BotError {
     /// Компиляция превысила временной лимит.
     #[error("компиляция превысила лимит времени {timeout:?}")]
     CompilationTimeout { timeout: std::time::Duration },
+    /// Пользователь отменил текущую компиляцию.
+    #[error("компиляция отменена")]
+    CompilationCancelled,
     /// Ошибка взаимодействия с файловой системой или процессом.
     #[error("ошибка {operation}: {source}")]
     Io {
@@ -53,9 +59,12 @@ pub enum BotError {
     /// В модуле отсутствует требуемый экспорт.
     #[error("в WASM-модуле отсутствует функция `{0}`")]
     MissingExport(&'static str),
-    /// Сигнатура экспорта не соответствует ABI v1.
-    #[error("сигнатура функции `{name}` не соответствует ABI v1")]
+    /// Сигнатура экспорта не соответствует поддерживаемым ABI.
+    #[error("сигнатура функции `{name}` не соответствует поддерживаемым ABI")]
     InvalidFunctionSignature { name: &'static str },
+    /// Модуль не экспортирует ожидаемую линейную память ABI v2.
+    #[error("экспорт `{0}` отсутствует или имеет неверный тип")]
+    InvalidMemoryExport(&'static str),
     /// Модуль сообщает неподдерживаемую версию ABI.
     #[error("версия ABI {found} не поддерживается (ожидается {expected})")]
     UnsupportedAbiVersion { found: i32, expected: i32 },
@@ -68,6 +77,21 @@ pub enum BotError {
     /// Хост передал координаты, направление или маску вне допустимого диапазона ABI.
     #[error("входные данные не соответствуют ABI v1: {0}")]
     InvalidBotInput(&'static str),
+    /// Для ABI v2 требуется полное наблюдение, а передан только компактный ABI v1-ввод.
+    #[error("для ABI v2 требуется полное GameState-наблюдение")]
+    ObservationRequired,
+    /// Сериализованное наблюдение превышает установленный размер.
+    #[error("наблюдение занимает более {maximum} байт")]
+    ObservationTooLarge { maximum: usize },
+    /// Ошибка кодирования JSON ABI v2.
+    #[error("не удалось сериализовать наблюдение ABI v2: {0}")]
+    ObservationSerialization(#[from] serde_json::Error),
+    /// Экспорт аллокатора не смог выделить область линейной памяти.
+    #[error("WASM не смог выделить буфер входного наблюдения")]
+    InputBufferAllocationFailed,
+    /// Возвращённый WASM указатель и длина выходят за пределы линейной памяти.
+    #[error("WASM вернул недопустимый диапазон входного буфера")]
+    InvalidInputBufferRange,
     /// WASM исчерпал заданный вычислительный бюджет.
     #[error("WASM исчерпал бюджет fuel в {0} единиц")]
     ExecutionBudgetExceeded(u64),

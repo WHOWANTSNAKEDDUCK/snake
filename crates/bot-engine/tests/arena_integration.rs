@@ -123,7 +123,7 @@ fn wasm_failure_disqualifies_only_that_bot_and_other_actions_still_apply() {
 }
 
 #[test]
-fn rustc_compiled_greedy_bot_drives_the_arena_end_to_end() {
+fn legacy_rustc_compiled_greedy_bot_drives_the_arena_end_to_end() {
     let compiler = BotCompiler::default();
     match compiler.check_environment() {
         Ok(()) => {}
@@ -167,6 +167,64 @@ fn rustc_compiled_greedy_bot_drives_the_arena_end_to_end() {
     arena.start().unwrap();
     let observation = arena.observe(SnakeId(1)).unwrap();
     let decision = bot.decide_observation(&observation).unwrap();
+    arena
+        .step(&[BotAction {
+            snake_id: SnakeId(1),
+            direction: decision.direction,
+        }])
+        .unwrap();
+
+    let snapshot = arena.snapshot();
+    assert_eq!(snapshot.snakes[0].head, Position::new(5, 4));
+    assert_eq!(snapshot.snakes[0].food_eaten, 1);
+    assert_eq!(snapshot.snakes[0].score, 10);
+}
+
+#[test]
+fn sdk_rust_function_drives_the_arena_end_to_end_through_abi_v2() {
+    let compiler = BotCompiler::default();
+    match compiler.check_environment() {
+        Ok(()) => {}
+        Err(BotError::RustCompilerNotFound { .. } | BotError::WasmTargetMissing { .. }) => {
+            eprintln!(
+                "SKIP: rustc или wasm32-unknown-unknown недоступны; SDK end-to-end проверка пропущена"
+            );
+            return;
+        }
+        Err(error) => panic!("не удалось проверить окружение rustc: {error}"),
+    }
+    let compilation = compiler
+        .compile_sdk_source(
+            "follow_food.rs",
+            include_str!("../../../bots/sdk-examples/02_follow_food.rs"),
+        )
+        .unwrap();
+    let engine = BotEngine::new(BotLimits::default()).unwrap();
+    let mut bot = engine
+        .load_module(&compilation.wasm)
+        .unwrap()
+        .instantiate()
+        .unwrap();
+
+    let config = ArenaConfig {
+        width: 20,
+        height: 16,
+        max_snakes: 2,
+        food_count: 0,
+        points_per_food: 10,
+        auto_spawn_food: false,
+        initial_food: vec![Position::new(5, 4)],
+        starting_snakes: vec![
+            SnakeConfig::straight("SDK user", Position::new(4, 4), 3, Direction::Right).unwrap(),
+            SnakeConfig::straight("native", Position::new(12, 8), 3, Direction::Left).unwrap(),
+        ],
+        ..ArenaConfig::default()
+    };
+    let mut arena = Arena::new(config, 51).unwrap();
+    arena.start().unwrap();
+    let observation = arena.observe(SnakeId(1)).unwrap();
+    let decision = bot.decide_observation(&observation).unwrap();
+    assert_eq!(decision.direction, Direction::Right);
     arena
         .step(&[BotAction {
             snake_id: SnakeId(1),

@@ -1,0 +1,548 @@
+{
+  "id": "chapter-08",
+  "order": 8,
+  "title": "Искусство соревнования",
+  "description": "Объедините поиск еды, безопасность и оценку ситуации.",
+  "outcome": "Пользователь проверяет соревновательную стратегию.",
+  "lessons": [
+    {
+      "id": "rust-29-start",
+      "order": 29,
+      "chapter_id": "chapter-08",
+      "title": "Flood Fill и свободное пространство",
+      "description": "Flood Fill считает размер доступной области.",
+      "learning_goal": "Оцените свободное место после каждого хода.",
+      "theory": "Flood Fill похож на обход графа, но цель — посчитать, сколько клеток доступно после предполагаемого хода. Запустите очередь от соседней клетки и считайте только свободную область, не заходя в препятствия и тела. Сравните площадь среди безопасных первых ходов. Это эвристика по текущему снимку, а не гарантия выживания.",
+      "example_code": "fn decide(state: &GameState) -> Direction {\n    use std::collections::{HashSet, VecDeque};\n    let start = state.head();\n    let goals = state.food.iter().copied().collect::<HashSet<_>>();\n    let safe = state.safe_directions();\n    if goals.is_empty() { return safe.first().copied().unwrap_or(state.direction()); }\n    let mut queue = VecDeque::new();\n    let mut visited = HashSet::new();\n    for direction in Direction::all() {\n        if safe.contains(&direction) {\n            if let Some(next) = start.stepped(direction) {\n                if visited.insert(next) { queue.push_back((next, direction)); }\n            }\n        }\n    }\n    while let Some((position, first_step)) = queue.pop_front() {\n        if goals.contains(&position) { return first_step; }\n        for direction in Direction::all() {\n            if let Some(next) = position.stepped(direction) {\n                let open = matches!(state.get_cell(next), Some(Cell::Empty) | Some(Cell::Food));\n                if state.is_inside(next) && open && visited.insert(next) {\n                    queue.push_back((next, first_step));\n                }\n            }\n        }\n    }\n    safe.first().copied().unwrap_or(state.direction())\n}",
+      "task": "Измените настоящий Rust-исходник так, чтобы выполнить цель: Оцените свободное место после каждого хода. Скомпилируйте код, понаблюдайте за змейкой и нажмите «Проверить решение». Проверка оценивает фактическое движение, а не сравнивает исходник с эталоном.",
+      "starter_code": "fn decide(state: &GameState) -> Direction {\n    // Оцените свободное место после каждого хода.\n    state.direction()\n}",
+      "scenarios": [
+        {
+          "scenario_id": "demo-line",
+          "role": "demonstration"
+        },
+        {
+          "scenario_id": "open-main",
+          "role": "primary"
+        },
+        {
+          "scenario_id": "obstacle-route",
+          "role": "additional"
+        },
+        {
+          "scenario_id": "maze-route",
+          "role": "additional"
+        }
+      ],
+      "criteria": [
+        {
+          "id": "open-main-runs",
+          "description": "Алгоритм исполняется без runtime-ошибки.",
+          "scenario_id": "open-main",
+          "rule": {
+            "type": "valid_execution"
+          }
+        },
+        {
+          "id": "open-main-food",
+          "description": "Змейка получает не менее одного объекта еды.",
+          "scenario_id": "open-main",
+          "rule": {
+            "type": "food_eaten",
+            "minimum": 1
+          }
+        },
+        {
+          "id": "obstacle-route-runs",
+          "description": "Алгоритм исполняется без runtime-ошибки.",
+          "scenario_id": "obstacle-route",
+          "rule": {
+            "type": "valid_execution"
+          }
+        },
+        {
+          "id": "obstacle-route-food",
+          "description": "Змейка получает не менее одного объекта еды.",
+          "scenario_id": "obstacle-route",
+          "rule": {
+            "type": "food_eaten",
+            "minimum": 1
+          }
+        },
+        {
+          "id": "maze-route-runs",
+          "description": "Алгоритм исполняется без runtime-ошибки.",
+          "scenario_id": "maze-route",
+          "rule": {
+            "type": "valid_execution"
+          }
+        },
+        {
+          "id": "maze-route-food",
+          "description": "Змейка получает не менее одного объекта еды.",
+          "scenario_id": "maze-route",
+          "rule": {
+            "type": "food_eaten",
+            "minimum": 1
+          }
+        },
+        {
+          "id": "survive-main",
+          "description": "Змейка остаётся активной на основной карте.",
+          "scenario_id": "open-main",
+          "rule": {
+            "type": "stay_alive"
+          }
+        }
+      ],
+      "hints": [
+        {
+          "level": 1,
+          "text": "Flood Fill считает размер доступной области. Оцените свободное место после каждого хода."
+        },
+        {
+          "level": 2,
+          "text": "Используйте ближайшую еду и проверьте ход через state.is_safe(direction)."
+        },
+        {
+          "level": 3,
+          "text": "Сравните расстояние от следующей клетки до еды; head().stepped(direction) возвращает Option<Position>."
+        },
+        {
+          "level": 4,
+          "text": "Среди безопасных ходов выберите ход с минимальным расстоянием до еды; без еды продолжайте текущее направление."
+        }
+      ],
+      "solution_code": "fn decide(state: &GameState) -> Direction {\n    use std::collections::{HashSet, VecDeque};\n    let start = state.head();\n    let goals = state.food.iter().copied().collect::<HashSet<_>>();\n    let safe = state.safe_directions();\n    if goals.is_empty() { return safe.first().copied().unwrap_or(state.direction()); }\n    let mut queue = VecDeque::new();\n    let mut visited = HashSet::new();\n    for direction in Direction::all() {\n        if safe.contains(&direction) {\n            if let Some(next) = start.stepped(direction) {\n                if visited.insert(next) { queue.push_back((next, direction)); }\n            }\n        }\n    }\n    while let Some((position, first_step)) = queue.pop_front() {\n        if goals.contains(&position) { return first_step; }\n        for direction in Direction::all() {\n            if let Some(next) = position.stepped(direction) {\n                let open = matches!(state.get_cell(next), Some(Cell::Empty) | Some(Cell::Food));\n                if state.is_inside(next) && open && visited.insert(next) {\n                    queue.push_back((next, first_step));\n                }\n            }\n        }\n    }\n    safe.first().copied().unwrap_or(state.direction())\n}",
+      "solution_explanation": "Эталон применяет тему «Flood Fill и свободное пространство» в функции decide. Он читает GameState, проверяет допустимые ходы и возвращает Direction. Посмотрите, как изучаемая конструкция участвует в выборе направления. Просмотр ответа отмечается отдельно и не завершает урок.",
+      "concepts": [
+        "Flood Fill",
+        "очередь",
+        "область"
+      ],
+      "prerequisites": [
+        "rust-28-coordinates"
+      ],
+      "estimated_minutes": 17
+    },
+    {
+      "id": "rust-30-let",
+      "order": 30,
+      "chapter_id": "chapter-08",
+      "title": "Анализ противников и опасных клеток",
+      "description": "Снимок показывает соперников сейчас, но не их будущие ходы.",
+      "learning_goal": "Учитывайте близость противника и оставьте запасной ход.",
+      "theory": "Снимок `state.enemies()` показывает текущее положение и тело соперников, но не раскрывает их будущие решения. Добавьте занятые клетки и соседство с вражеской головой к оценке риска, сохранив запасной безопасный ход. Проверяйте `Cell::SnakeHead`/`SnakeBody` и принадлежность поля. Частая ошибка — считать наблюдение прогнозом следующего тика.",
+      "example_code": "fn decide(state: &GameState) -> Direction {\n    use std::collections::{HashSet, VecDeque};\n    let start = state.head();\n    let goals = state.food.iter().copied().collect::<HashSet<_>>();\n    let safe = state.safe_directions();\n    if goals.is_empty() { return safe.first().copied().unwrap_or(state.direction()); }\n    let mut queue = VecDeque::new();\n    let mut visited = HashSet::new();\n    for direction in Direction::all() {\n        if safe.contains(&direction) {\n            if let Some(next) = start.stepped(direction) {\n                if visited.insert(next) { queue.push_back((next, direction)); }\n            }\n        }\n    }\n    while let Some((position, first_step)) = queue.pop_front() {\n        if goals.contains(&position) { return first_step; }\n        for direction in Direction::all() {\n            if let Some(next) = position.stepped(direction) {\n                let open = matches!(state.get_cell(next), Some(Cell::Empty) | Some(Cell::Food));\n                if state.is_inside(next) && open && visited.insert(next) {\n                    queue.push_back((next, first_step));\n                }\n            }\n        }\n    }\n    safe.first().copied().unwrap_or(state.direction())\n}",
+      "task": "Измените настоящий Rust-исходник так, чтобы выполнить цель: Учитывайте близость противника и оставьте запасной ход. Скомпилируйте код, понаблюдайте за змейкой и нажмите «Проверить решение». Проверка оценивает фактическое движение, а не сравнивает исходник с эталоном.",
+      "starter_code": "fn decide(state: &GameState) -> Direction {\n    // Учитывайте близость противника и оставьте запасной ход.\n    state.direction()\n}",
+      "scenarios": [
+        {
+          "scenario_id": "demo-line",
+          "role": "demonstration"
+        },
+        {
+          "scenario_id": "open-main",
+          "role": "primary"
+        },
+        {
+          "scenario_id": "obstacle-route",
+          "role": "additional"
+        },
+        {
+          "scenario_id": "maze-route",
+          "role": "additional"
+        }
+      ],
+      "criteria": [
+        {
+          "id": "open-main-runs",
+          "description": "Алгоритм исполняется без runtime-ошибки.",
+          "scenario_id": "open-main",
+          "rule": {
+            "type": "valid_execution"
+          }
+        },
+        {
+          "id": "open-main-food",
+          "description": "Змейка получает не менее одного объекта еды.",
+          "scenario_id": "open-main",
+          "rule": {
+            "type": "food_eaten",
+            "minimum": 1
+          }
+        },
+        {
+          "id": "obstacle-route-runs",
+          "description": "Алгоритм исполняется без runtime-ошибки.",
+          "scenario_id": "obstacle-route",
+          "rule": {
+            "type": "valid_execution"
+          }
+        },
+        {
+          "id": "obstacle-route-food",
+          "description": "Змейка получает не менее одного объекта еды.",
+          "scenario_id": "obstacle-route",
+          "rule": {
+            "type": "food_eaten",
+            "minimum": 1
+          }
+        },
+        {
+          "id": "maze-route-runs",
+          "description": "Алгоритм исполняется без runtime-ошибки.",
+          "scenario_id": "maze-route",
+          "rule": {
+            "type": "valid_execution"
+          }
+        },
+        {
+          "id": "maze-route-food",
+          "description": "Змейка получает не менее одного объекта еды.",
+          "scenario_id": "maze-route",
+          "rule": {
+            "type": "food_eaten",
+            "minimum": 1
+          }
+        },
+        {
+          "id": "survive-main",
+          "description": "Змейка остаётся активной на основной карте.",
+          "scenario_id": "open-main",
+          "rule": {
+            "type": "stay_alive"
+          }
+        }
+      ],
+      "hints": [
+        {
+          "level": 1,
+          "text": "Снимок показывает соперников сейчас, но не их будущие ходы. Учитывайте близость противника и оставьте запасной ход."
+        },
+        {
+          "level": 2,
+          "text": "Используйте ближайшую еду и проверьте ход через state.is_safe(direction)."
+        },
+        {
+          "level": 3,
+          "text": "Сравните расстояние от следующей клетки до еды; head().stepped(direction) возвращает Option<Position>."
+        },
+        {
+          "level": 4,
+          "text": "Среди безопасных ходов выберите ход с минимальным расстоянием до еды; без еды продолжайте текущее направление."
+        }
+      ],
+      "solution_code": "fn decide(state: &GameState) -> Direction {\n    use std::collections::{HashSet, VecDeque};\n    let start = state.head();\n    let goals = state.food.iter().copied().collect::<HashSet<_>>();\n    let safe = state.safe_directions();\n    if goals.is_empty() { return safe.first().copied().unwrap_or(state.direction()); }\n    let mut queue = VecDeque::new();\n    let mut visited = HashSet::new();\n    for direction in Direction::all() {\n        if safe.contains(&direction) {\n            if let Some(next) = start.stepped(direction) {\n                if visited.insert(next) { queue.push_back((next, direction)); }\n            }\n        }\n    }\n    while let Some((position, first_step)) = queue.pop_front() {\n        if goals.contains(&position) { return first_step; }\n        for direction in Direction::all() {\n            if let Some(next) = position.stepped(direction) {\n                let open = matches!(state.get_cell(next), Some(Cell::Empty) | Some(Cell::Food));\n                if state.is_inside(next) && open && visited.insert(next) {\n                    queue.push_back((next, first_step));\n                }\n            }\n        }\n    }\n    safe.first().copied().unwrap_or(state.direction())\n}",
+      "solution_explanation": "Эталон применяет тему «Анализ противников и опасных клеток» в функции decide. Он читает GameState, проверяет допустимые ходы и возвращает Direction. Посмотрите, как изучаемая конструкция участвует в выборе направления. Просмотр ответа отмечается отдельно и не завершает урок.",
+      "concepts": [
+        "противник",
+        "снимок",
+        "опасность"
+      ],
+      "prerequisites": [
+        "rust-29-start"
+      ],
+      "estimated_minutes": 18
+    },
+    {
+      "id": "rust-31-types",
+      "order": 31,
+      "chapter_id": "chapter-08",
+      "title": "Комбинирование стратегий и оптимизация",
+      "description": "Надёжная стратегия оценивает безопасность, еду и свободное место.",
+      "learning_goal": "Сочетайте несколько критериев детерминированно.",
+      "theory": "Стратегия может сравнивать несколько факторов: безопасность, расстояние до еды и свободную площадь. Запишите их в оценку кандидата и задайте стабильное разрешение равенств, например порядок Direction. Ограничивайте размер поиска игровым полем и помните о бюджете fuel. Частая ошибка — складывать несопоставимые оценки без ясного приоритета.",
+      "example_code": "fn decide(state: &GameState) -> Direction {\n    use std::collections::{HashSet, VecDeque};\n    let start = state.head();\n    let goals = state.food.iter().copied().collect::<HashSet<_>>();\n    let safe = state.safe_directions();\n    if goals.is_empty() { return safe.first().copied().unwrap_or(state.direction()); }\n    let mut queue = VecDeque::new();\n    let mut visited = HashSet::new();\n    for direction in Direction::all() {\n        if safe.contains(&direction) {\n            if let Some(next) = start.stepped(direction) {\n                if visited.insert(next) { queue.push_back((next, direction)); }\n            }\n        }\n    }\n    while let Some((position, first_step)) = queue.pop_front() {\n        if goals.contains(&position) { return first_step; }\n        for direction in Direction::all() {\n            if let Some(next) = position.stepped(direction) {\n                let open = matches!(state.get_cell(next), Some(Cell::Empty) | Some(Cell::Food));\n                if state.is_inside(next) && open && visited.insert(next) {\n                    queue.push_back((next, first_step));\n                }\n            }\n        }\n    }\n    safe.first().copied().unwrap_or(state.direction())\n}",
+      "task": "Измените настоящий Rust-исходник так, чтобы выполнить цель: Сочетайте несколько критериев детерминированно. Скомпилируйте код, понаблюдайте за змейкой и нажмите «Проверить решение». Проверка оценивает фактическое движение, а не сравнивает исходник с эталоном.",
+      "starter_code": "fn decide(state: &GameState) -> Direction {\n    // Сочетайте несколько критериев детерминированно.\n    state.direction()\n}",
+      "scenarios": [
+        {
+          "scenario_id": "demo-line",
+          "role": "demonstration"
+        },
+        {
+          "scenario_id": "open-main",
+          "role": "primary"
+        },
+        {
+          "scenario_id": "obstacle-route",
+          "role": "additional"
+        },
+        {
+          "scenario_id": "maze-route",
+          "role": "additional"
+        }
+      ],
+      "criteria": [
+        {
+          "id": "open-main-runs",
+          "description": "Алгоритм исполняется без runtime-ошибки.",
+          "scenario_id": "open-main",
+          "rule": {
+            "type": "valid_execution"
+          }
+        },
+        {
+          "id": "open-main-food",
+          "description": "Змейка получает не менее одного объекта еды.",
+          "scenario_id": "open-main",
+          "rule": {
+            "type": "food_eaten",
+            "minimum": 1
+          }
+        },
+        {
+          "id": "obstacle-route-runs",
+          "description": "Алгоритм исполняется без runtime-ошибки.",
+          "scenario_id": "obstacle-route",
+          "rule": {
+            "type": "valid_execution"
+          }
+        },
+        {
+          "id": "obstacle-route-food",
+          "description": "Змейка получает не менее одного объекта еды.",
+          "scenario_id": "obstacle-route",
+          "rule": {
+            "type": "food_eaten",
+            "minimum": 1
+          }
+        },
+        {
+          "id": "maze-route-runs",
+          "description": "Алгоритм исполняется без runtime-ошибки.",
+          "scenario_id": "maze-route",
+          "rule": {
+            "type": "valid_execution"
+          }
+        },
+        {
+          "id": "maze-route-food",
+          "description": "Змейка получает не менее одного объекта еды.",
+          "scenario_id": "maze-route",
+          "rule": {
+            "type": "food_eaten",
+            "minimum": 1
+          }
+        },
+        {
+          "id": "survive-main",
+          "description": "Змейка остаётся активной на основной карте.",
+          "scenario_id": "open-main",
+          "rule": {
+            "type": "stay_alive"
+          }
+        }
+      ],
+      "hints": [
+        {
+          "level": 1,
+          "text": "Надёжная стратегия оценивает безопасность, еду и свободное место. Сочетайте несколько критериев детерминированно."
+        },
+        {
+          "level": 2,
+          "text": "Используйте ближайшую еду и проверьте ход через state.is_safe(direction)."
+        },
+        {
+          "level": 3,
+          "text": "Сравните расстояние от следующей клетки до еды; head().stepped(direction) возвращает Option<Position>."
+        },
+        {
+          "level": 4,
+          "text": "Среди безопасных ходов выберите ход с минимальным расстоянием до еды; без еды продолжайте текущее направление."
+        }
+      ],
+      "solution_code": "fn decide(state: &GameState) -> Direction {\n    use std::collections::{HashSet, VecDeque};\n    let start = state.head();\n    let goals = state.food.iter().copied().collect::<HashSet<_>>();\n    let safe = state.safe_directions();\n    if goals.is_empty() { return safe.first().copied().unwrap_or(state.direction()); }\n    let mut queue = VecDeque::new();\n    let mut visited = HashSet::new();\n    for direction in Direction::all() {\n        if safe.contains(&direction) {\n            if let Some(next) = start.stepped(direction) {\n                if visited.insert(next) { queue.push_back((next, direction)); }\n            }\n        }\n    }\n    while let Some((position, first_step)) = queue.pop_front() {\n        if goals.contains(&position) { return first_step; }\n        for direction in Direction::all() {\n            if let Some(next) = position.stepped(direction) {\n                let open = matches!(state.get_cell(next), Some(Cell::Empty) | Some(Cell::Food));\n                if state.is_inside(next) && open && visited.insert(next) {\n                    queue.push_back((next, first_step));\n                }\n            }\n        }\n    }\n    safe.first().copied().unwrap_or(state.direction())\n}",
+      "solution_explanation": "Эталон применяет тему «Комбинирование стратегий и оптимизация» в функции decide. Он читает GameState, проверяет допустимые ходы и возвращает Direction. Посмотрите, как изучаемая конструкция участвует в выборе направления. Просмотр ответа отмечается отдельно и не завершает урок.",
+      "concepts": [
+        "оценка",
+        "стратегия",
+        "детерминизм"
+      ],
+      "prerequisites": [
+        "rust-30-let"
+      ],
+      "estimated_minutes": 18
+    },
+    {
+      "id": "rust-32-coordinates",
+      "order": 32,
+      "chapter_id": "chapter-08",
+      "title": "Итоговое соревнование",
+      "description": "Стратегию проверяют на фиксированных картах и в матче.",
+      "learning_goal": "Проверьте итоговый алгоритм на всех сценариях.",
+      "theory": "В финальном задании объедините поиск цели, проверку свободного пространства и сведения о соперниках. Один и тот же алгоритм запускается на нескольких фиксированных картах, включая матч с Native-соперником; оцениваются наблюдаемые очки, еда, выживание и исполнение. Победа не гарантируется на всех картах, и это локальная учебная проверка, а не защищённый турнир. Частая ошибка — настраивать стратегию под одну начальную позицию.",
+      "example_code": "fn decide(state: &GameState) -> Direction {\n    use std::collections::{HashSet, VecDeque};\n    let start = state.head();\n    let goals = state.food.iter().copied().collect::<HashSet<_>>();\n    let safe = state.safe_directions();\n    if goals.is_empty() { return safe.first().copied().unwrap_or(state.direction()); }\n    let mut queue = VecDeque::new();\n    let mut visited = HashSet::new();\n    for direction in Direction::all() {\n        if safe.contains(&direction) {\n            if let Some(next) = start.stepped(direction) {\n                if visited.insert(next) { queue.push_back((next, direction)); }\n            }\n        }\n    }\n    while let Some((position, first_step)) = queue.pop_front() {\n        if goals.contains(&position) { return first_step; }\n        for direction in Direction::all() {\n            if let Some(next) = position.stepped(direction) {\n                let open = matches!(state.get_cell(next), Some(Cell::Empty) | Some(Cell::Food));\n                if state.is_inside(next) && open && visited.insert(next) {\n                    queue.push_back((next, first_step));\n                }\n            }\n        }\n    }\n    safe.first().copied().unwrap_or(state.direction())\n}",
+      "task": "Измените настоящий Rust-исходник так, чтобы выполнить цель: Проверьте итоговый алгоритм на всех сценариях. Скомпилируйте код, понаблюдайте за змейкой и нажмите «Проверить решение». Проверка оценивает фактическое движение, а не сравнивает исходник с эталоном.",
+      "starter_code": "fn decide(state: &GameState) -> Direction {\n    // Проверьте итоговый алгоритм на всех сценариях.\n    state.direction()\n}",
+      "scenarios": [
+        {
+          "scenario_id": "demo-line",
+          "role": "demonstration"
+        },
+        {
+          "scenario_id": "open-main",
+          "role": "primary"
+        },
+        {
+          "scenario_id": "open-alt",
+          "role": "additional"
+        },
+        {
+          "scenario_id": "obstacle-route",
+          "role": "additional"
+        },
+        {
+          "scenario_id": "maze-route",
+          "role": "additional"
+        },
+        {
+          "scenario_id": "native-match",
+          "role": "additional"
+        }
+      ],
+      "criteria": [
+        {
+          "id": "open-main-runs",
+          "description": "Алгоритм исполняется без runtime-ошибки.",
+          "scenario_id": "open-main",
+          "rule": {
+            "type": "valid_execution"
+          }
+        },
+        {
+          "id": "open-main-food",
+          "description": "Змейка получает не менее одного объекта еды.",
+          "scenario_id": "open-main",
+          "rule": {
+            "type": "food_eaten",
+            "minimum": 1
+          }
+        },
+        {
+          "id": "open-alt-runs",
+          "description": "Алгоритм исполняется без runtime-ошибки.",
+          "scenario_id": "open-alt",
+          "rule": {
+            "type": "valid_execution"
+          }
+        },
+        {
+          "id": "open-alt-food",
+          "description": "Змейка получает не менее одного объекта еды.",
+          "scenario_id": "open-alt",
+          "rule": {
+            "type": "food_eaten",
+            "minimum": 1
+          }
+        },
+        {
+          "id": "obstacle-route-runs",
+          "description": "Алгоритм исполняется без runtime-ошибки.",
+          "scenario_id": "obstacle-route",
+          "rule": {
+            "type": "valid_execution"
+          }
+        },
+        {
+          "id": "obstacle-route-food",
+          "description": "Змейка получает не менее одного объекта еды.",
+          "scenario_id": "obstacle-route",
+          "rule": {
+            "type": "food_eaten",
+            "minimum": 1
+          }
+        },
+        {
+          "id": "maze-route-runs",
+          "description": "Алгоритм исполняется без runtime-ошибки.",
+          "scenario_id": "maze-route",
+          "rule": {
+            "type": "valid_execution"
+          }
+        },
+        {
+          "id": "maze-route-food",
+          "description": "Змейка получает не менее одного объекта еды.",
+          "scenario_id": "maze-route",
+          "rule": {
+            "type": "food_eaten",
+            "minimum": 1
+          }
+        },
+        {
+          "id": "native-match-runs",
+          "description": "Алгоритм исполняется без runtime-ошибки.",
+          "scenario_id": "native-match",
+          "rule": {
+            "type": "valid_execution"
+          }
+        },
+        {
+          "id": "native-match-food",
+          "description": "Змейка получает не менее одного объекта еды.",
+          "scenario_id": "native-match",
+          "rule": {
+            "type": "food_eaten",
+            "minimum": 1
+          }
+        },
+        {
+          "id": "final-score",
+          "description": "В итоговом матче набрано не менее 10 очков.",
+          "scenario_id": "native-match",
+          "rule": {
+            "type": "score_at_least",
+            "minimum": 10
+          }
+        },
+        {
+          "id": "final-win",
+          "description": "Победа в фиксированном итоговом матче.",
+          "scenario_id": "native-match",
+          "rule": {
+            "type": "win_match"
+          }
+        },
+        {
+          "id": "survive-main",
+          "description": "Змейка остаётся активной на основной карте.",
+          "scenario_id": "open-main",
+          "rule": {
+            "type": "stay_alive"
+          }
+        }
+      ],
+      "hints": [
+        {
+          "level": 1,
+          "text": "Стратегию проверяют на фиксированных картах и в матче. Проверьте итоговый алгоритм на всех сценариях."
+        },
+        {
+          "level": 2,
+          "text": "Используйте ближайшую еду и проверьте ход через state.is_safe(direction)."
+        },
+        {
+          "level": 3,
+          "text": "Сравните расстояние от следующей клетки до еды; head().stepped(direction) возвращает Option<Position>."
+        },
+        {
+          "level": 4,
+          "text": "Среди безопасных ходов выберите ход с минимальным расстоянием до еды; без еды продолжайте текущее направление."
+        }
+      ],
+      "solution_code": "fn decide(state: &GameState) -> Direction {\n    use std::collections::{HashSet, VecDeque};\n    let start = state.head();\n    let goals = state.food.iter().copied().collect::<HashSet<_>>();\n    let safe = state.safe_directions();\n    if goals.is_empty() { return safe.first().copied().unwrap_or(state.direction()); }\n    let mut queue = VecDeque::new();\n    let mut visited = HashSet::new();\n    for direction in Direction::all() {\n        if safe.contains(&direction) {\n            if let Some(next) = start.stepped(direction) {\n                if visited.insert(next) { queue.push_back((next, direction)); }\n            }\n        }\n    }\n    while let Some((position, first_step)) = queue.pop_front() {\n        if goals.contains(&position) { return first_step; }\n        for direction in Direction::all() {\n            if let Some(next) = position.stepped(direction) {\n                let open = matches!(state.get_cell(next), Some(Cell::Empty) | Some(Cell::Food));\n                if state.is_inside(next) && open && visited.insert(next) {\n                    queue.push_back((next, first_step));\n                }\n            }\n        }\n    }\n    safe.first().copied().unwrap_or(state.direction())\n}",
+      "solution_explanation": "Эталон применяет тему «Итоговое соревнование» в функции decide. Он читает GameState, проверяет допустимые ходы и возвращает Direction. Посмотрите, как изучаемая конструкция участвует в выборе направления. Просмотр ответа отмечается отдельно и не завершает урок.",
+      "concepts": [
+        "интеграция",
+        "проверка",
+        "оптимизация"
+      ],
+      "prerequisites": [
+        "rust-31-types"
+      ],
+      "estimated_minutes": 45
+    }
+  ]
+}

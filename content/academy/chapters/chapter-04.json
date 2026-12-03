@@ -1,0 +1,373 @@
+{
+  "id": "chapter-04",
+  "order": 4,
+  "title": "Функции и обработка результатов",
+  "description": "Разбивайте логику и обрабатывайте отсутствие данных.",
+  "outcome": "Алгоритм разбивает задачу и обрабатывает Option/Result.",
+  "lessons": [
+    {
+      "id": "rust-13-start",
+      "order": 13,
+      "chapter_id": "chapter-04",
+      "title": "Собственные функции",
+      "description": "Функция даёт имя отдельной части алгоритма.",
+      "learning_goal": "Вынесите вычисление оценки в помощник.",
+      "theory": "Объявите помощника отдельно: `fn distance(a: Position, b: Position) -> u64 { ... }`. Функция упрощает `decide`, если повторяется одно вычисление. Вызов функции передаёт аргументы и получает результат. Частая ошибка — написать `let` перед именем функции: функции объявляются через `fn`.",
+      "example_code": "fn distance(a:Position,b:Position)->u64{a.manhattan_distance(b)}fn decide(s:&GameState)->Direction{let Some(food)=s.nearest_food()else{return s.direction();};let mut best=s.direction();let mut score=u64::MAX;for d in s.safe_directions(){if let Some(p)=s.head().stepped(d){let value=distance(p,food);if value<score{score=value;best=d;}}}best}",
+      "task": "Измените настоящий Rust-исходник так, чтобы выполнить цель: Вынесите вычисление оценки в помощник. Скомпилируйте код, понаблюдайте за змейкой и нажмите «Проверить решение». Проверка оценивает фактическое движение, а не сравнивает исходник с эталоном.",
+      "starter_code": "fn decide(state: &GameState) -> Direction {\n    // Вынесите вычисление оценки в помощник.\n    state.direction()\n}",
+      "scenarios": [
+        {
+          "scenario_id": "demo-line",
+          "role": "demonstration"
+        },
+        {
+          "scenario_id": "open-main",
+          "role": "primary"
+        },
+        {
+          "scenario_id": "open-alt",
+          "role": "additional"
+        }
+      ],
+      "criteria": [
+        {
+          "id": "open-main-runs",
+          "description": "Алгоритм исполняется без runtime-ошибки.",
+          "scenario_id": "open-main",
+          "rule": {
+            "type": "valid_execution"
+          }
+        },
+        {
+          "id": "open-main-food",
+          "description": "Змейка получает не менее одного объекта еды.",
+          "scenario_id": "open-main",
+          "rule": {
+            "type": "food_eaten",
+            "minimum": 1
+          }
+        },
+        {
+          "id": "open-alt-runs",
+          "description": "Алгоритм исполняется без runtime-ошибки.",
+          "scenario_id": "open-alt",
+          "rule": {
+            "type": "valid_execution"
+          }
+        },
+        {
+          "id": "open-alt-food",
+          "description": "Змейка получает не менее одного объекта еды.",
+          "scenario_id": "open-alt",
+          "rule": {
+            "type": "food_eaten",
+            "minimum": 1
+          }
+        }
+      ],
+      "hints": [
+        {
+          "level": 1,
+          "text": "Функция даёт имя отдельной части алгоритма. Вынесите вычисление оценки в помощник."
+        },
+        {
+          "level": 2,
+          "text": "Используйте ближайшую еду и проверьте ход через state.is_safe(direction)."
+        },
+        {
+          "level": 3,
+          "text": "Сравните расстояние от следующей клетки до еды; head().stepped(direction) возвращает Option<Position>."
+        },
+        {
+          "level": 4,
+          "text": "Среди безопасных ходов выберите ход с минимальным расстоянием до еды; без еды продолжайте текущее направление."
+        }
+      ],
+      "solution_code": "fn distance(a:Position,b:Position)->u64{a.manhattan_distance(b)}fn decide(s:&GameState)->Direction{let Some(food)=s.nearest_food()else{return s.direction();};let mut best=s.direction();let mut score=u64::MAX;for d in s.safe_directions(){if let Some(p)=s.head().stepped(d){let value=distance(p,food);if value<score{score=value;best=d;}}}best}",
+      "solution_explanation": "Эталон применяет тему «Собственные функции» в функции decide. Он читает GameState, проверяет допустимые ходы и возвращает Direction. Посмотрите, как изучаемая конструкция участвует в выборе направления. Просмотр ответа отмечается отдельно и не завершает урок.",
+      "concepts": [
+        "fn",
+        "вызов",
+        "возврат"
+      ],
+      "prerequisites": [
+        "rust-12-coordinates"
+      ],
+      "estimated_minutes": 14
+    },
+    {
+      "id": "rust-14-let",
+      "order": 14,
+      "chapter_id": "chapter-04",
+      "title": "Параметры и возвращаемые значения",
+      "description": "Параметры передают данные, возвращаемое значение — результат.",
+      "learning_goal": "Передайте состояние помощнику параметром.",
+      "theory": "Параметр — имя входного значения в заголовке функции, например `direction: Direction`; после `->` указан возвращаемый тип. Можно передать ссылку на состояние, чтобы помощник прочитал его без владения всем объектом. Используйте параметры для небольших независимых вычислений. Частая ошибка — перепутать порядок аргументов при вызове.",
+      "example_code": "fn closer(s:&GameState,d:Direction,f:Position)->bool{s.head().stepped(d).is_some_and(|p|p.manhattan_distance(f)<s.head().manhattan_distance(f))}fn decide(s:&GameState)->Direction{let Some(f)=s.nearest_food()else{return s.direction();};for d in s.safe_directions(){if closer(s,d,f){return d;}}s.direction()}",
+      "task": "Измените настоящий Rust-исходник так, чтобы выполнить цель: Передайте состояние помощнику параметром. Скомпилируйте код, понаблюдайте за змейкой и нажмите «Проверить решение». Проверка оценивает фактическое движение, а не сравнивает исходник с эталоном.",
+      "starter_code": "fn decide(state: &GameState) -> Direction {\n    // Передайте состояние помощнику параметром.\n    state.direction()\n}",
+      "scenarios": [
+        {
+          "scenario_id": "demo-line",
+          "role": "demonstration"
+        },
+        {
+          "scenario_id": "open-main",
+          "role": "primary"
+        },
+        {
+          "scenario_id": "open-alt",
+          "role": "additional"
+        }
+      ],
+      "criteria": [
+        {
+          "id": "open-main-runs",
+          "description": "Алгоритм исполняется без runtime-ошибки.",
+          "scenario_id": "open-main",
+          "rule": {
+            "type": "valid_execution"
+          }
+        },
+        {
+          "id": "open-main-food",
+          "description": "Змейка получает не менее одного объекта еды.",
+          "scenario_id": "open-main",
+          "rule": {
+            "type": "food_eaten",
+            "minimum": 1
+          }
+        },
+        {
+          "id": "open-alt-runs",
+          "description": "Алгоритм исполняется без runtime-ошибки.",
+          "scenario_id": "open-alt",
+          "rule": {
+            "type": "valid_execution"
+          }
+        },
+        {
+          "id": "open-alt-food",
+          "description": "Змейка получает не менее одного объекта еды.",
+          "scenario_id": "open-alt",
+          "rule": {
+            "type": "food_eaten",
+            "minimum": 1
+          }
+        }
+      ],
+      "hints": [
+        {
+          "level": 1,
+          "text": "Параметры передают данные, возвращаемое значение — результат. Передайте состояние помощнику параметром."
+        },
+        {
+          "level": 2,
+          "text": "Используйте ближайшую еду и проверьте ход через state.is_safe(direction)."
+        },
+        {
+          "level": 3,
+          "text": "Сравните расстояние от следующей клетки до еды; head().stepped(direction) возвращает Option<Position>."
+        },
+        {
+          "level": 4,
+          "text": "Среди безопасных ходов выберите ход с минимальным расстоянием до еды; без еды продолжайте текущее направление."
+        }
+      ],
+      "solution_code": "fn closer(s:&GameState,d:Direction,f:Position)->bool{s.head().stepped(d).is_some_and(|p|p.manhattan_distance(f)<s.head().manhattan_distance(f))}fn decide(s:&GameState)->Direction{let Some(f)=s.nearest_food()else{return s.direction();};for d in s.safe_directions(){if closer(s,d,f){return d;}}s.direction()}",
+      "solution_explanation": "Эталон применяет тему «Параметры и возвращаемые значения» в функции decide. Он читает GameState, проверяет допустимые ходы и возвращает Direction. Посмотрите, как изучаемая конструкция участвует в выборе направления. Просмотр ответа отмечается отдельно и не завершает урок.",
+      "concepts": [
+        "параметр",
+        "сигнатура",
+        "результат"
+      ],
+      "prerequisites": [
+        "rust-13-start"
+      ],
+      "estimated_minutes": 14
+    },
+    {
+      "id": "rust-15-types",
+      "order": 15,
+      "chapter_id": "chapter-04",
+      "title": "Option, Some, None и if let",
+      "description": "Option означает, что значение может отсутствовать.",
+      "learning_goal": "Обработайте отсутствие еды без паники.",
+      "theory": "`Option<T>` описывает значение, которое может отсутствовать: `Some(value)` или `None`. Метод `nearest_food()` возвращает Option, потому что на поле может не быть еды. Запишите `if let Some(food) = ...` и предусмотрите запасной ход для `None`. Частая ошибка — сразу обращаться к значению, не проверив отсутствие.",
+      "example_code": "fn decide(s:&GameState)->Direction{let mut target=None;if let Some(food)=s.nearest_food(){target=Some(food);}let Some(food)=target else{return s.direction();};s.safe_directions().into_iter().min_by_key(|d|s.head().stepped(*d).map(|p|p.manhattan_distance(food)).unwrap_or(u64::MAX)).unwrap_or(s.direction())}",
+      "task": "Измените настоящий Rust-исходник так, чтобы выполнить цель: Обработайте отсутствие еды без паники. Скомпилируйте код, понаблюдайте за змейкой и нажмите «Проверить решение». Проверка оценивает фактическое движение, а не сравнивает исходник с эталоном.",
+      "starter_code": "fn decide(state: &GameState) -> Direction {\n    // Обработайте отсутствие еды без паники.\n    state.direction()\n}",
+      "scenarios": [
+        {
+          "scenario_id": "demo-line",
+          "role": "demonstration"
+        },
+        {
+          "scenario_id": "open-main",
+          "role": "primary"
+        },
+        {
+          "scenario_id": "open-alt",
+          "role": "additional"
+        }
+      ],
+      "criteria": [
+        {
+          "id": "open-main-runs",
+          "description": "Алгоритм исполняется без runtime-ошибки.",
+          "scenario_id": "open-main",
+          "rule": {
+            "type": "valid_execution"
+          }
+        },
+        {
+          "id": "open-main-food",
+          "description": "Змейка получает не менее одного объекта еды.",
+          "scenario_id": "open-main",
+          "rule": {
+            "type": "food_eaten",
+            "minimum": 1
+          }
+        },
+        {
+          "id": "open-alt-runs",
+          "description": "Алгоритм исполняется без runtime-ошибки.",
+          "scenario_id": "open-alt",
+          "rule": {
+            "type": "valid_execution"
+          }
+        },
+        {
+          "id": "open-alt-food",
+          "description": "Змейка получает не менее одного объекта еды.",
+          "scenario_id": "open-alt",
+          "rule": {
+            "type": "food_eaten",
+            "minimum": 1
+          }
+        }
+      ],
+      "hints": [
+        {
+          "level": 1,
+          "text": "Option означает, что значение может отсутствовать. Обработайте отсутствие еды без паники."
+        },
+        {
+          "level": 2,
+          "text": "Используйте ближайшую еду и проверьте ход через state.is_safe(direction)."
+        },
+        {
+          "level": 3,
+          "text": "Сравните расстояние от следующей клетки до еды; head().stepped(direction) возвращает Option<Position>."
+        },
+        {
+          "level": 4,
+          "text": "Среди безопасных ходов выберите ход с минимальным расстоянием до еды; без еды продолжайте текущее направление."
+        }
+      ],
+      "solution_code": "fn decide(s:&GameState)->Direction{let mut target=None;if let Some(food)=s.nearest_food(){target=Some(food);}let Some(food)=target else{return s.direction();};s.safe_directions().into_iter().min_by_key(|d|s.head().stepped(*d).map(|p|p.manhattan_distance(food)).unwrap_or(u64::MAX)).unwrap_or(s.direction())}",
+      "solution_explanation": "Эталон применяет тему «Option, Some, None и if let» в функции decide. Он читает GameState, проверяет допустимые ходы и возвращает Direction. Посмотрите, как изучаемая конструкция участвует в выборе направления. Просмотр ответа отмечается отдельно и не завершает урок.",
+      "concepts": [
+        "Option",
+        "Some",
+        "None"
+      ],
+      "prerequisites": [
+        "rust-14-let"
+      ],
+      "estimated_minutes": 15
+    },
+    {
+      "id": "rust-16-coordinates",
+      "order": 16,
+      "chapter_id": "chapter-04",
+      "title": "Result, Ok и Err",
+      "description": "Result явно представляет успех или ошибку.",
+      "learning_goal": "Верните Result из помощника и обработайте обе ветви.",
+      "theory": "`Result<T, E>` описывает успех `Ok(value)` или ошибку `Err(error)`. Помощник может вернуть `Result<Direction, &'static str>`, если без еды он не может выполнить свою задачу; `?` передаёт ошибку выше. Точка входа всё равно должна вернуть Direction и решить, как восстановиться. Частая ошибка — считать `Err` направлением или игнорировать его без запасного поведения.",
+      "example_code": "fn choose(s:&GameState)->Result<Direction,&'static str>{let f=s.nearest_food().ok_or(\"Нет еды\")?;Ok(s.safe_directions().into_iter().min_by_key(|d|s.head().stepped(*d).map(|p|p.manhattan_distance(f)).unwrap_or(u64::MAX)).unwrap_or(s.direction()))}fn decide(s:&GameState)->Direction{choose(s).unwrap_or(s.direction())}",
+      "task": "Измените настоящий Rust-исходник так, чтобы выполнить цель: Верните Result из помощника и обработайте обе ветви. Скомпилируйте код, понаблюдайте за змейкой и нажмите «Проверить решение». Проверка оценивает фактическое движение, а не сравнивает исходник с эталоном.",
+      "starter_code": "fn decide(state: &GameState) -> Direction {\n    // Верните Result из помощника и обработайте обе ветви.\n    state.direction()\n}",
+      "scenarios": [
+        {
+          "scenario_id": "demo-line",
+          "role": "demonstration"
+        },
+        {
+          "scenario_id": "open-main",
+          "role": "primary"
+        },
+        {
+          "scenario_id": "open-alt",
+          "role": "additional"
+        }
+      ],
+      "criteria": [
+        {
+          "id": "open-main-runs",
+          "description": "Алгоритм исполняется без runtime-ошибки.",
+          "scenario_id": "open-main",
+          "rule": {
+            "type": "valid_execution"
+          }
+        },
+        {
+          "id": "open-main-food",
+          "description": "Змейка получает не менее одного объекта еды.",
+          "scenario_id": "open-main",
+          "rule": {
+            "type": "food_eaten",
+            "minimum": 1
+          }
+        },
+        {
+          "id": "open-alt-runs",
+          "description": "Алгоритм исполняется без runtime-ошибки.",
+          "scenario_id": "open-alt",
+          "rule": {
+            "type": "valid_execution"
+          }
+        },
+        {
+          "id": "open-alt-food",
+          "description": "Змейка получает не менее одного объекта еды.",
+          "scenario_id": "open-alt",
+          "rule": {
+            "type": "food_eaten",
+            "minimum": 1
+          }
+        }
+      ],
+      "hints": [
+        {
+          "level": 1,
+          "text": "Result явно представляет успех или ошибку. Верните Result из помощника и обработайте обе ветви."
+        },
+        {
+          "level": 2,
+          "text": "Используйте ближайшую еду и проверьте ход через state.is_safe(direction)."
+        },
+        {
+          "level": 3,
+          "text": "Сравните расстояние от следующей клетки до еды; head().stepped(direction) возвращает Option<Position>."
+        },
+        {
+          "level": 4,
+          "text": "Среди безопасных ходов выберите ход с минимальным расстоянием до еды; без еды продолжайте текущее направление."
+        }
+      ],
+      "solution_code": "fn choose(s:&GameState)->Result<Direction,&'static str>{let f=s.nearest_food().ok_or(\"Нет еды\")?;Ok(s.safe_directions().into_iter().min_by_key(|d|s.head().stepped(*d).map(|p|p.manhattan_distance(f)).unwrap_or(u64::MAX)).unwrap_or(s.direction()))}fn decide(s:&GameState)->Direction{choose(s).unwrap_or(s.direction())}",
+      "solution_explanation": "Эталон применяет тему «Result, Ok и Err» в функции decide. Он читает GameState, проверяет допустимые ходы и возвращает Direction. Посмотрите, как изучаемая конструкция участвует в выборе направления. Просмотр ответа отмечается отдельно и не завершает урок.",
+      "concepts": [
+        "Result",
+        "Ok",
+        "Err"
+      ],
+      "prerequisites": [
+        "rust-15-types"
+      ],
+      "estimated_minutes": 15
+    }
+  ]
+}

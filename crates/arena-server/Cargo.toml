@@ -1,0 +1,18 @@
+[package]
+name = "arena-server"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.97"
+license = "MIT"
+
+[dependencies]
+arena-core = { path = "../arena-core" }
+network-protocol = { path = "../network-protocol" }
+axum = { version = "=0.8.9", features = ["ws"] }
+tokio = { version = "1.48", features = ["macros", "rt-multi-thread", "net", "sync", "time", "signal"] }
+futures-util = "0.3"
+serde_json = "1.0"
+uuid = { version = "1.29.3", features = ["v4"] }
+
+[dev-dependencies]
+tokio-tungstenite = "0.29"

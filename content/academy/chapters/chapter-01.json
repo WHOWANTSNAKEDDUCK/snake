@@ -1,0 +1,287 @@
+{
+  "id": "chapter-01",
+  "order": 1,
+  "title": "Первые строки Rust",
+  "description": "Соберите первый алгоритм и прочитайте его вход и результат.",
+  "outcome": "Пользователь понимает структуру простого Rust-алгоритма.",
+  "lessons": [
+    {
+      "id": "rust-01-start",
+      "order": 1,
+      "chapter_id": "chapter-01",
+      "title": "Функция decide и возвращаемое направление",
+      "description": "decide получает снимок игры и возвращает Direction.",
+      "learning_goal": "Напишите decide и запустите змейку.",
+      "theory": "`fn` объявляет функцию, `decide` — имя точки входа, а `-> Direction` задаёт тип результата. `&GameState` означает, что алгоритм читает снимок поля; игровое ядро вызывает функцию на каждом шаге. В теле функции последним выражением без `;` возвращают направление. Частая ошибка — поставить `;` после `Direction::Right`: тогда функция вернёт `()` вместо Direction.",
+      "example_code": "fn decide(_state: &GameState) -> Direction { Direction::Right }",
+      "task": "Измените настоящий Rust-исходник так, чтобы выполнить цель: Напишите decide и запустите змейку. Скомпилируйте код, понаблюдайте за змейкой и нажмите «Проверить решение». Проверка оценивает фактическое движение, а не сравнивает исходник с эталоном.",
+      "starter_code": "fn decide(state: &GameState) -> Direction {\n    // Напишите decide и запустите змейку.\n    state.direction()\n}",
+      "scenarios": [
+        {
+          "scenario_id": "demo-line",
+          "role": "demonstration"
+        },
+        {
+          "scenario_id": "open-main",
+          "role": "primary"
+        }
+      ],
+      "criteria": [
+        {
+          "id": "open-main-runs",
+          "description": "Алгоритм исполняется без runtime-ошибки.",
+          "scenario_id": "open-main",
+          "rule": {
+            "type": "valid_execution"
+          }
+        },
+        {
+          "id": "open-main-food",
+          "description": "Змейка получает не менее одного объекта еды.",
+          "scenario_id": "open-main",
+          "rule": {
+            "type": "food_eaten",
+            "minimum": 1
+          }
+        }
+      ],
+      "hints": [
+        {
+          "level": 1,
+          "text": "decide получает снимок игры и возвращает Direction. Напишите decide и запустите змейку."
+        },
+        {
+          "level": 2,
+          "text": "Используйте ближайшую еду и проверьте ход через state.is_safe(direction)."
+        },
+        {
+          "level": 3,
+          "text": "Сравните расстояние от следующей клетки до еды; head().stepped(direction) возвращает Option<Position>."
+        },
+        {
+          "level": 4,
+          "text": "Среди безопасных ходов выберите ход с минимальным расстоянием до еды; без еды продолжайте текущее направление."
+        }
+      ],
+      "solution_code": "fn decide(_state: &GameState) -> Direction { Direction::Right }",
+      "solution_explanation": "Функция принимает ссылку на состояние, но в этом вводном примере параметр назван `_state`, потому что он пока не используется. Она возвращает `Direction::Right`. Это показывает точку входа и тип результата; постоянное направление подходит только для простой карты урока, а не для произвольной арены. Просмотр ответа отмечается отдельно и не завершает урок.",
+      "concepts": [
+        "fn",
+        "аргумент",
+        "Direction"
+      ],
+      "prerequisites": [],
+      "estimated_minutes": 12
+    },
+    {
+      "id": "rust-02-let",
+      "order": 2,
+      "chapter_id": "chapter-01",
+      "title": "Переменные и let",
+      "description": "let связывает имя со значением, которое можно использовать дальше.",
+      "learning_goal": "Назовите выбранное направление переменной и верните её.",
+      "theory": "`let` создаёт имя для значения: `let chosen = Direction::Right;`. Привязка по умолчанию неизменяема, поэтому её удобно использовать для решения, которое не меняется. Затем верните `chosen` последним выражением функции. Частая ошибка — ожидать, что Rust автоматически разрешит позже присвоить новое значение.",
+      "example_code": "fn decide(state: &GameState) -> Direction { let chosen = Direction::Right; let _ = state; chosen }",
+      "task": "Измените настоящий Rust-исходник так, чтобы выполнить цель: Назовите выбранное направление переменной и верните её. Скомпилируйте код, понаблюдайте за змейкой и нажмите «Проверить решение». Проверка оценивает фактическое движение, а не сравнивает исходник с эталоном.",
+      "starter_code": "fn decide(state: &GameState) -> Direction {\n    // Назовите выбранное направление переменной и верните её.\n    state.direction()\n}",
+      "scenarios": [
+        {
+          "scenario_id": "demo-line",
+          "role": "demonstration"
+        },
+        {
+          "scenario_id": "open-main",
+          "role": "primary"
+        }
+      ],
+      "criteria": [
+        {
+          "id": "open-main-runs",
+          "description": "Алгоритм исполняется без runtime-ошибки.",
+          "scenario_id": "open-main",
+          "rule": {
+            "type": "valid_execution"
+          }
+        },
+        {
+          "id": "open-main-food",
+          "description": "Змейка получает не менее одного объекта еды.",
+          "scenario_id": "open-main",
+          "rule": {
+            "type": "food_eaten",
+            "minimum": 1
+          }
+        }
+      ],
+      "hints": [
+        {
+          "level": 1,
+          "text": "let связывает имя со значением, которое можно использовать дальше. Назовите выбранное направление переменной и верните её."
+        },
+        {
+          "level": 2,
+          "text": "Используйте ближайшую еду и проверьте ход через state.is_safe(direction)."
+        },
+        {
+          "level": 3,
+          "text": "Сравните расстояние от следующей клетки до еды; head().stepped(direction) возвращает Option<Position>."
+        },
+        {
+          "level": 4,
+          "text": "Среди безопасных ходов выберите ход с минимальным расстоянием до еды; без еды продолжайте текущее направление."
+        }
+      ],
+      "solution_code": "fn decide(state: &GameState) -> Direction { let chosen = Direction::Right; let _ = state; chosen }",
+      "solution_explanation": "`let chosen` создаёт неизменяемую переменную с направлением, а последним выражением функции возвращает это значение. Состояние здесь намеренно не анализируется: урок сосредоточен на имени и значении переменной. Просмотр ответа отмечается отдельно и не завершает урок.",
+      "concepts": [
+        "let",
+        "имя",
+        "значение"
+      ],
+      "prerequisites": [
+        "rust-01-start"
+      ],
+      "estimated_minutes": 12
+    },
+    {
+      "id": "rust-03-types",
+      "order": 3,
+      "chapter_id": "chapter-01",
+      "title": "Типы данных и изменяемость mut",
+      "description": "Rust выводит тип выражения; mut разрешает менять значение.",
+      "learning_goal": "Измените локальную переменную до возврата.",
+      "theory": "Типом переменной Rust обычно управляет по контексту: `Direction::Right` имеет тип Direction. Добавьте `mut`, если значение нужно заменить: `let mut chosen = state.direction();`. Меняйте его только после проверки хода. Частая ошибка — писать `mut` везде; изменяемость нужна лишь там, где действительно есть присваивание.",
+      "example_code": "fn decide(state: &GameState) -> Direction { let mut chosen = state.direction(); if state.is_safe(Direction::Right) { chosen = Direction::Right; } chosen }",
+      "task": "Измените настоящий Rust-исходник так, чтобы выполнить цель: Измените локальную переменную до возврата. Скомпилируйте код, понаблюдайте за змейкой и нажмите «Проверить решение». Проверка оценивает фактическое движение, а не сравнивает исходник с эталоном.",
+      "starter_code": "fn decide(state: &GameState) -> Direction {\n    // Измените локальную переменную до возврата.\n    state.direction()\n}",
+      "scenarios": [
+        {
+          "scenario_id": "demo-line",
+          "role": "demonstration"
+        },
+        {
+          "scenario_id": "open-main",
+          "role": "primary"
+        }
+      ],
+      "criteria": [
+        {
+          "id": "open-main-runs",
+          "description": "Алгоритм исполняется без runtime-ошибки.",
+          "scenario_id": "open-main",
+          "rule": {
+            "type": "valid_execution"
+          }
+        },
+        {
+          "id": "open-main-food",
+          "description": "Змейка получает не менее одного объекта еды.",
+          "scenario_id": "open-main",
+          "rule": {
+            "type": "food_eaten",
+            "minimum": 1
+          }
+        }
+      ],
+      "hints": [
+        {
+          "level": 1,
+          "text": "Rust выводит тип выражения; mut разрешает менять значение. Измените локальную переменную до возврата."
+        },
+        {
+          "level": 2,
+          "text": "Используйте ближайшую еду и проверьте ход через state.is_safe(direction)."
+        },
+        {
+          "level": 3,
+          "text": "Сравните расстояние от следующей клетки до еды; head().stepped(direction) возвращает Option<Position>."
+        },
+        {
+          "level": 4,
+          "text": "Среди безопасных ходов выберите ход с минимальным расстоянием до еды; без еды продолжайте текущее направление."
+        }
+      ],
+      "solution_code": "fn decide(state: &GameState) -> Direction { let mut chosen = state.direction(); if state.is_safe(Direction::Right) { chosen = Direction::Right; } chosen }",
+      "solution_explanation": "Эталон применяет тему «Типы данных и изменяемость mut» в функции decide. Он читает GameState, проверяет допустимые ходы и возвращает Direction. Посмотрите, как изучаемая конструкция участвует в выборе направления. Просмотр ответа отмечается отдельно и не завершает урок.",
+      "concepts": [
+        "тип",
+        "mut",
+        "присваивание"
+      ],
+      "prerequisites": [
+        "rust-02-let"
+      ],
+      "estimated_minutes": 12
+    },
+    {
+      "id": "rust-04-coordinates",
+      "order": 4,
+      "chapter_id": "chapter-01",
+      "title": "Арифметика и координаты",
+      "description": "Координаты — целые числа; их разность показывает смещение.",
+      "learning_goal": "Сопоставьте координаты головы и еды.",
+      "theory": "Координаты `Position.x` и `.y` — знаковые числа `i32`. Разность `food.x - head.x` показывает направление и величину смещения по горизонтали; аналогично для Y. Положение клетки после хода можно получить через `head().stepped(direction)`, потому что граница возвращает `None`. Частая ошибка — считать, что X и Y меняются в одном и том же направлении.",
+      "example_code": "fn decide(s: &GameState) -> Direction { let x=s.nearest_food().map(|p|p.x).unwrap_or(s.head().x); if x>s.head().x && s.is_safe(Direction::Right) { Direction::Right } else { s.direction() } }",
+      "task": "Измените настоящий Rust-исходник так, чтобы выполнить цель: Сопоставьте координаты головы и еды. Скомпилируйте код, понаблюдайте за змейкой и нажмите «Проверить решение». Проверка оценивает фактическое движение, а не сравнивает исходник с эталоном.",
+      "starter_code": "fn decide(state: &GameState) -> Direction {\n    // Сопоставьте координаты головы и еды.\n    state.direction()\n}",
+      "scenarios": [
+        {
+          "scenario_id": "demo-line",
+          "role": "demonstration"
+        },
+        {
+          "scenario_id": "open-main",
+          "role": "primary"
+        }
+      ],
+      "criteria": [
+        {
+          "id": "open-main-runs",
+          "description": "Алгоритм исполняется без runtime-ошибки.",
+          "scenario_id": "open-main",
+          "rule": {
+            "type": "valid_execution"
+          }
+        },
+        {
+          "id": "open-main-food",
+          "description": "Змейка получает не менее одного объекта еды.",
+          "scenario_id": "open-main",
+          "rule": {
+            "type": "food_eaten",
+            "minimum": 1
+          }
+        }
+      ],
+      "hints": [
+        {
+          "level": 1,
+          "text": "Координаты — целые числа; их разность показывает смещение. Сопоставьте координаты головы и еды."
+        },
+        {
+          "level": 2,
+          "text": "Используйте ближайшую еду и проверьте ход через state.is_safe(direction)."
+        },
+        {
+          "level": 3,
+          "text": "Сравните расстояние от следующей клетки до еды; head().stepped(direction) возвращает Option<Position>."
+        },
+        {
+          "level": 4,
+          "text": "Среди безопасных ходов выберите ход с минимальным расстоянием до еды; без еды продолжайте текущее направление."
+        }
+      ],
+      "solution_code": "fn decide(s: &GameState) -> Direction { let x=s.nearest_food().map(|p|p.x).unwrap_or(s.head().x); if x>s.head().x && s.is_safe(Direction::Right) { Direction::Right } else { s.direction() } }",
+      "solution_explanation": "Эталон применяет тему «Арифметика и координаты» в функции decide. Он читает GameState, проверяет допустимые ходы и возвращает Direction. Посмотрите, как изучаемая конструкция участвует в выборе направления. Просмотр ответа отмечается отдельно и не завершает урок.",
+      "concepts": [
+        "i32",
+        "арифметика",
+        "координата"
+      ],
+      "prerequisites": [
+        "rust-03-types"
+      ],
+      "estimated_minutes": 12
+    }
+  ]
+}

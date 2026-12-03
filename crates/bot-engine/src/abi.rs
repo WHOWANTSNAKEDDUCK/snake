@@ -5,6 +5,9 @@ use crate::BotError;
 /// Версия минимального контракта между хостом и WASM-ботом.
 pub const ABI_VERSION: i32 = 1;
 
+/// ABI v2 передаёт сериализованный `snake_sdk::GameState` через линейную память.
+pub const SDK_ABI_VERSION: i32 = 2;
+
 /// Входные значения ABI v1. Координаты еды равны `-1, -1`, если еды нет.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BotInput {

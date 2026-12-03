@@ -1,5 +1,11 @@
-use arena_core::Direction;
-use bot_engine::{BotCompiler, BotEngine, BotError, BotInput, BotLimits, CompilerConfig};
+use arena_core::{
+    BotObservation, Direction, Food, FoodKind, Position, SnakeId, SnakeSnapshot, SnakeStatus,
+};
+use bot_engine::{
+    BotCompiler, BotEngine, BotError, BotInput, BotLimits, CompilationCancellation, CompilerConfig,
+    SDK_ABI_VERSION,
+};
+use snake_sdk::{GameState, Snake};
 
 fn compiler() -> BotCompiler {
     BotCompiler::default()
@@ -143,7 +149,7 @@ fn real_rust_negative_examples_are_bounded_or_rejected() {
     };
     assert!(matches!(
         bot.decide(input),
-        Err(BotError::ExecutionBudgetExceeded(100_000))
+        Err(BotError::ExecutionBudgetExceeded(1_000_000))
     ));
 
     let invalid = compiler
@@ -184,10 +190,164 @@ fn real_rust_negative_examples_are_bounded_or_rejected() {
     assert!(matches!(
         engine.load_module(&wrong_abi.wasm).unwrap().instantiate(),
         Err(BotError::UnsupportedAbiVersion {
-            found: 2,
+            found: 99,
             expected: 1
         })
     ));
+}
+
+fn sdk_state() -> GameState {
+    GameState {
+        board_width: 40,
+        board_height: 40,
+        own_snake: Snake {
+            id: snake_sdk::SnakeId(4),
+            name: "SDK bot".to_owned(),
+            head: snake_sdk::Position::new(3, 3),
+            body: vec![snake_sdk::Position::new(2, 3)],
+            direction: snake_sdk::Direction::Right,
+            score: 12,
+            active: true,
+        },
+        food: vec![snake_sdk::Position::new(6, 3)],
+        obstacles: vec![snake_sdk::Position::new(5, 5)],
+        enemies: vec![Snake {
+            id: snake_sdk::SnakeId(9),
+            name: "Rival".to_owned(),
+            head: snake_sdk::Position::new(6, 6),
+            body: Vec::new(),
+            direction: snake_sdk::Direction::Up,
+            score: 2,
+            active: true,
+        }],
+        logical_step: 23,
+    }
+}
+
+fn arena_observation() -> BotObservation {
+    BotObservation {
+        board_width: 8,
+        board_height: 8,
+        own_snake: SnakeSnapshot {
+            id: SnakeId(4),
+            name: "SDK bot".to_owned(),
+            head: Position::new(3, 3),
+            segments: vec![Position::new(3, 3), Position::new(2, 3)],
+            direction: Direction::Right,
+            length: 2,
+            score: 12,
+            food_eaten: 1,
+            steps_alive: 23,
+            status: SnakeStatus::Alive,
+        },
+        other_snakes: vec![SnakeSnapshot {
+            id: SnakeId(9),
+            name: "Rival".to_owned(),
+            head: Position::new(6, 6),
+            segments: vec![Position::new(6, 6)],
+            direction: Direction::Up,
+            length: 1,
+            score: 2,
+            food_eaten: 0,
+            steps_alive: 10,
+            status: SnakeStatus::Alive,
+        }],
+        food: vec![Food {
+            position: Position::new(6, 3),
+            kind: FoodKind::Normal,
+        }],
+        obstacles: vec![Position::new(5, 5)],
+        logical_step: 23,
+    }
+}
+
+#[test]
+fn sdk_user_function_compiles_to_abi_v2_and_controls_the_arena() {
+    let compiler = compiler();
+    if skip_if_rust_target_is_unavailable(&compiler) {
+        return;
+    }
+    let result = compiler
+        .compile_sdk_source(
+            "follow_food.rs",
+            include_str!("../../../bots/sdk-examples/02_follow_food.rs"),
+        )
+        .unwrap();
+    let engine = BotEngine::new(BotLimits::default()).unwrap();
+    let program = engine.load_module(&result.wasm).unwrap();
+    assert_eq!(program.abi_version(), SDK_ABI_VERSION);
+    let mut bot = program.instantiate().unwrap();
+    let decision = bot.decide_observation(&arena_observation()).unwrap();
+    assert_eq!(decision.direction, Direction::Right);
+    assert_eq!(decision.successful_calls, 1);
+}
+
+#[test]
+fn all_six_standalone_sdk_examples_compile_and_return_a_direction() {
+    let compiler = compiler();
+    if skip_if_rust_target_is_unavailable(&compiler) {
+        return;
+    }
+    let examples = [
+        (
+            "01_first_move.rs",
+            include_str!("../../../bots/sdk-examples/01_first_move.rs"),
+        ),
+        (
+            "02_follow_food.rs",
+            include_str!("../../../bots/sdk-examples/02_follow_food.rs"),
+        ),
+        (
+            "03_avoid_walls.rs",
+            include_str!("../../../bots/sdk-examples/03_avoid_walls.rs"),
+        ),
+        (
+            "04_safe_moves.rs",
+            include_str!("../../../bots/sdk-examples/04_safe_moves.rs"),
+        ),
+        (
+            "05_survival.rs",
+            include_str!("../../../bots/sdk-examples/05_survival.rs"),
+        ),
+        (
+            "06_pathfinder.rs",
+            include_str!("../../../bots/sdk-examples/06_pathfinder.rs"),
+        ),
+    ];
+    let engine = BotEngine::new(BotLimits::default()).unwrap();
+
+    for (name, source) in examples {
+        let compiled = compiler.compile_sdk_source(name, source).unwrap();
+        let mut bot = engine
+            .load_module(&compiled.wasm)
+            .unwrap()
+            .instantiate()
+            .unwrap();
+        let decision = bot.decide_state(&sdk_state());
+        assert!(decision.is_ok(), "example {name}: {decision:?}");
+    }
+}
+
+#[test]
+fn sdk_compile_errors_point_to_the_original_user_file_and_line() {
+    let compiler = compiler();
+    if skip_if_rust_target_is_unavailable(&compiler) {
+        return;
+    }
+    let error = compiler
+        .compile_sdk_source(
+            "student_answer.rs",
+            "fn decide(state: &GameState) -> Direction {\n    missing_name\n}\n",
+        )
+        .unwrap_err();
+    let BotError::CompilationFailed { diagnostics, .. } = error else {
+        panic!("ожидалась диагностика компилятора Cargo");
+    };
+    assert!(diagnostics.iter().any(|diagnostic| {
+        diagnostic.level == "error"
+            && diagnostic.file.as_deref() == Some("student_answer.rs")
+            && diagnostic.line_start == Some(2)
+    }));
 }
 
 #[test]
@@ -207,6 +367,20 @@ fn compiler_rejects_source_larger_than_configured_limit_before_launching_rustc()
             maximum: 4
         })
     ));
+}
+
+#[test]
+fn cancelled_sdk_compilation_returns_a_typed_cancellation_error() {
+    let cancellation = CompilationCancellation::default();
+    cancellation.cancel();
+    let error = compiler()
+        .compile_sdk_source_cancellable(
+            "cancelled.rs",
+            "fn decide(_: &GameState) -> Direction { Direction::Up }",
+            &cancellation,
+        )
+        .unwrap_err();
+    assert!(matches!(error, BotError::CompilationCancelled));
 }
 
 #[test]

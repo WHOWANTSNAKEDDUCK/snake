@@ -7,6 +7,8 @@ pub struct BotLimits {
     pub max_source_bytes: usize,
     /// Предельный размер собранного модуля WASM.
     pub max_wasm_bytes: usize,
+    /// Предельный размер сериализованного наблюдения для ABI v2.
+    pub max_observation_bytes: usize,
     /// Максимальный размер одной линейной памяти WASM.
     pub max_linear_memory_bytes: usize,
     /// Максимальное число элементов одной таблицы WASM.
@@ -26,9 +28,12 @@ impl Default for BotLimits {
         Self {
             max_source_bytes: 64 * 1024,
             max_wasm_bytes: 2 * 1024 * 1024,
+            max_observation_bytes: 256 * 1024,
             max_linear_memory_bytes: 16 * 1024 * 1024,
             max_table_elements: 1024,
-            fuel_per_call: 100_000,
+            // Достаточно для ограниченного BFS небольшого учебного поля; бесконечные циклы
+            // по-прежнему завершаются после конечного числа инструкций Wasmtime.
+            fuel_per_call: 1_000_000,
             max_wasm_stack_bytes: 512 * 1024,
             compilation_timeout: Duration::from_secs(30),
             max_compiler_output_bytes: 1024 * 1024,
@@ -40,6 +45,7 @@ impl BotLimits {
     pub(crate) fn validate(&self) -> bool {
         self.max_source_bytes > 0
             && self.max_wasm_bytes > 0
+            && self.max_observation_bytes > 0
             && self.max_linear_memory_bytes > 0
             && self.fuel_per_call > 0
             && self.max_wasm_stack_bytes > 0

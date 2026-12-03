@@ -1,0 +1,415 @@
+{
+  "id": "chapter-07",
+  "order": 7,
+  "title": "Коллекции и поиск маршрута",
+  "description": "Используйте коллекции для графового поиска.",
+  "outcome": "Змейка ищет путь и оценивает пространство.",
+  "lessons": [
+    {
+      "id": "rust-25-start",
+      "order": 25,
+      "chapter_id": "chapter-07",
+      "title": "Vec и динамические списки",
+      "description": "Vec — список, размер которого меняется во время работы.",
+      "learning_goal": "Соберите допустимые ходы в Vec.",
+      "theory": "`Vec<T>` — растущий список. Создайте `let mut moves = Vec::new()`, добавляйте безопасные ходы методом `push`, затем просмотрите их. Вектор полезен, когда количество кандидатов заранее неизвестно. Частая ошибка — изменять вектор, пока по нему активно проходит заимствованный итератор.",
+      "example_code": "fn decide(s:&GameState)->Direction{let Some(food)=s.nearest_food()else{return s.direction();};let mut candidates=Vec::new();for direction in s.legal_directions(){if s.is_safe(direction){if let Some(next)=s.head().stepped(direction){candidates.push((direction,next.manhattan_distance(food)));}}}candidates.into_iter().min_by_key(|item|item.1).map(|item|item.0).unwrap_or(s.direction())}",
+      "task": "Измените настоящий Rust-исходник так, чтобы выполнить цель: Соберите допустимые ходы в Vec. Скомпилируйте код, понаблюдайте за змейкой и нажмите «Проверить решение». Проверка оценивает фактическое движение, а не сравнивает исходник с эталоном.",
+      "starter_code": "fn decide(state: &GameState) -> Direction {\n    // Соберите допустимые ходы в Vec.\n    state.direction()\n}",
+      "scenarios": [
+        {
+          "scenario_id": "demo-line",
+          "role": "demonstration"
+        },
+        {
+          "scenario_id": "open-main",
+          "role": "primary"
+        },
+        {
+          "scenario_id": "open-alt",
+          "role": "additional"
+        }
+      ],
+      "criteria": [
+        {
+          "id": "open-main-runs",
+          "description": "Алгоритм исполняется без runtime-ошибки.",
+          "scenario_id": "open-main",
+          "rule": {
+            "type": "valid_execution"
+          }
+        },
+        {
+          "id": "open-main-food",
+          "description": "Змейка получает не менее одного объекта еды.",
+          "scenario_id": "open-main",
+          "rule": {
+            "type": "food_eaten",
+            "minimum": 1
+          }
+        },
+        {
+          "id": "open-alt-runs",
+          "description": "Алгоритм исполняется без runtime-ошибки.",
+          "scenario_id": "open-alt",
+          "rule": {
+            "type": "valid_execution"
+          }
+        },
+        {
+          "id": "open-alt-food",
+          "description": "Змейка получает не менее одного объекта еды.",
+          "scenario_id": "open-alt",
+          "rule": {
+            "type": "food_eaten",
+            "minimum": 1
+          }
+        }
+      ],
+      "hints": [
+        {
+          "level": 1,
+          "text": "Vec — список, размер которого меняется во время работы. Соберите допустимые ходы в Vec."
+        },
+        {
+          "level": 2,
+          "text": "Используйте ближайшую еду и проверьте ход через state.is_safe(direction)."
+        },
+        {
+          "level": 3,
+          "text": "Сравните расстояние от следующей клетки до еды; head().stepped(direction) возвращает Option<Position>."
+        },
+        {
+          "level": 4,
+          "text": "Среди безопасных ходов выберите ход с минимальным расстоянием до еды; без еды продолжайте текущее направление."
+        }
+      ],
+      "solution_code": "fn decide(s:&GameState)->Direction{let Some(food)=s.nearest_food()else{return s.direction();};let mut candidates=Vec::new();for direction in s.legal_directions(){if s.is_safe(direction){if let Some(next)=s.head().stepped(direction){candidates.push((direction,next.manhattan_distance(food)));}}}candidates.into_iter().min_by_key(|item|item.1).map(|item|item.0).unwrap_or(s.direction())}",
+      "solution_explanation": "Эталон применяет тему «Vec и динамические списки» в функции decide. Он читает GameState, проверяет допустимые ходы и возвращает Direction. Посмотрите, как изучаемая конструкция участвует в выборе направления. Просмотр ответа отмечается отдельно и не завершает урок.",
+      "concepts": [
+        "Vec",
+        "push",
+        "список"
+      ],
+      "prerequisites": [
+        "rust-24-coordinates"
+      ],
+      "estimated_minutes": 17
+    },
+    {
+      "id": "rust-26-let",
+      "order": 26,
+      "chapter_id": "chapter-07",
+      "title": "Итераторы и методы коллекций",
+      "description": "Итераторы преобразуют, фильтруют и выбирают данные.",
+      "learning_goal": "Найдите ход с минимальной оценкой.",
+      "theory": "Итераторы позволяют преобразовать, отфильтровать и выбрать данные без ручного индекса. Например, `safe_directions().into_iter().min_by_key(...)` ищет лучший безопасный ход. Задайте дополнительный порядок для равных оценок, если нужна воспроизводимость. Частая ошибка — забыть, что многие методы возвращают Option, когда подходящих элементов нет.",
+      "example_code": "fn nearest(items:&[Position],head:Position)->Option<Position>{items.iter().copied().min_by_key(|food|head.manhattan_distance(*food))}fn decide(s:&GameState)->Direction{let foods:&[Position]=&s.food;let Some(food)=nearest(foods,s.head())else{return s.direction();};s.safe_directions().into_iter().min_by_key(|d|s.head().stepped(*d).map(|p|p.manhattan_distance(food)).unwrap_or(u64::MAX)).unwrap_or(s.direction())}",
+      "task": "Измените настоящий Rust-исходник так, чтобы выполнить цель: Найдите ход с минимальной оценкой. Скомпилируйте код, понаблюдайте за змейкой и нажмите «Проверить решение». Проверка оценивает фактическое движение, а не сравнивает исходник с эталоном.",
+      "starter_code": "fn decide(state: &GameState) -> Direction {\n    // Найдите ход с минимальной оценкой.\n    state.direction()\n}",
+      "scenarios": [
+        {
+          "scenario_id": "demo-line",
+          "role": "demonstration"
+        },
+        {
+          "scenario_id": "open-main",
+          "role": "primary"
+        },
+        {
+          "scenario_id": "open-alt",
+          "role": "additional"
+        }
+      ],
+      "criteria": [
+        {
+          "id": "open-main-runs",
+          "description": "Алгоритм исполняется без runtime-ошибки.",
+          "scenario_id": "open-main",
+          "rule": {
+            "type": "valid_execution"
+          }
+        },
+        {
+          "id": "open-main-food",
+          "description": "Змейка получает не менее одного объекта еды.",
+          "scenario_id": "open-main",
+          "rule": {
+            "type": "food_eaten",
+            "minimum": 1
+          }
+        },
+        {
+          "id": "open-alt-runs",
+          "description": "Алгоритм исполняется без runtime-ошибки.",
+          "scenario_id": "open-alt",
+          "rule": {
+            "type": "valid_execution"
+          }
+        },
+        {
+          "id": "open-alt-food",
+          "description": "Змейка получает не менее одного объекта еды.",
+          "scenario_id": "open-alt",
+          "rule": {
+            "type": "food_eaten",
+            "minimum": 1
+          }
+        }
+      ],
+      "hints": [
+        {
+          "level": 1,
+          "text": "Итераторы преобразуют, фильтруют и выбирают данные. Найдите ход с минимальной оценкой."
+        },
+        {
+          "level": 2,
+          "text": "Используйте ближайшую еду и проверьте ход через state.is_safe(direction)."
+        },
+        {
+          "level": 3,
+          "text": "Сравните расстояние от следующей клетки до еды; head().stepped(direction) возвращает Option<Position>."
+        },
+        {
+          "level": 4,
+          "text": "Среди безопасных ходов выберите ход с минимальным расстоянием до еды; без еды продолжайте текущее направление."
+        }
+      ],
+      "solution_code": "fn nearest(items:&[Position],head:Position)->Option<Position>{items.iter().copied().min_by_key(|food|head.manhattan_distance(*food))}fn decide(s:&GameState)->Direction{let foods:&[Position]=&s.food;let Some(food)=nearest(foods,s.head())else{return s.direction();};s.safe_directions().into_iter().min_by_key(|d|s.head().stepped(*d).map(|p|p.manhattan_distance(food)).unwrap_or(u64::MAX)).unwrap_or(s.direction())}",
+      "solution_explanation": "Эталон применяет тему «Итераторы и методы коллекций» в функции decide. Он читает GameState, проверяет допустимые ходы и возвращает Direction. Посмотрите, как изучаемая конструкция участвует в выборе направления. Просмотр ответа отмечается отдельно и не завершает урок.",
+      "concepts": [
+        "итератор",
+        "filter",
+        "min_by_key"
+      ],
+      "prerequisites": [
+        "rust-25-start"
+      ],
+      "estimated_minutes": 17
+    },
+    {
+      "id": "rust-27-types",
+      "order": 27,
+      "chapter_id": "chapter-07",
+      "title": "VecDeque, HashSet и обход графа",
+      "description": "Очередь и множество помогают обходить клетки без повторов.",
+      "learning_goal": "Обойдите клетки и отмечайте посещённые позиции.",
+      "theory": "Поле можно представить графом: каждая свободная клетка — вершина, а соседние клетки соединены ребром. BFS использует `VecDeque` как очередь и расширяет сначала клетки с меньшим числом шагов; `HashSet` не даёт посещать одну клетку снова. Порядок соседей задавайте явно. Частая ошибка — добавлять посещённую клетку в очередь повторно.",
+      "example_code": "fn decide(state: &GameState) -> Direction {\n    use std::collections::{HashSet, VecDeque};\n    let start = state.head();\n    let goals = state.food.iter().copied().collect::<HashSet<_>>();\n    let safe = state.safe_directions();\n    if goals.is_empty() { return safe.first().copied().unwrap_or(state.direction()); }\n    let mut queue = VecDeque::new();\n    let mut visited = HashSet::new();\n    for direction in Direction::all() {\n        if safe.contains(&direction) {\n            if let Some(next) = start.stepped(direction) {\n                if visited.insert(next) { queue.push_back((next, direction)); }\n            }\n        }\n    }\n    while let Some((position, first_step)) = queue.pop_front() {\n        if goals.contains(&position) { return first_step; }\n        for direction in Direction::all() {\n            if let Some(next) = position.stepped(direction) {\n                let open = matches!(state.get_cell(next), Some(Cell::Empty) | Some(Cell::Food));\n                if state.is_inside(next) && open && visited.insert(next) {\n                    queue.push_back((next, first_step));\n                }\n            }\n        }\n    }\n    safe.first().copied().unwrap_or(state.direction())\n}",
+      "task": "Измените настоящий Rust-исходник так, чтобы выполнить цель: Обойдите клетки и отмечайте посещённые позиции. Скомпилируйте код, понаблюдайте за змейкой и нажмите «Проверить решение». Проверка оценивает фактическое движение, а не сравнивает исходник с эталоном.",
+      "starter_code": "fn decide(state: &GameState) -> Direction {\n    // Обойдите клетки и отмечайте посещённые позиции.\n    state.direction()\n}",
+      "scenarios": [
+        {
+          "scenario_id": "demo-line",
+          "role": "demonstration"
+        },
+        {
+          "scenario_id": "open-main",
+          "role": "primary"
+        },
+        {
+          "scenario_id": "obstacle-route",
+          "role": "additional"
+        },
+        {
+          "scenario_id": "maze-route",
+          "role": "additional"
+        }
+      ],
+      "criteria": [
+        {
+          "id": "open-main-runs",
+          "description": "Алгоритм исполняется без runtime-ошибки.",
+          "scenario_id": "open-main",
+          "rule": {
+            "type": "valid_execution"
+          }
+        },
+        {
+          "id": "open-main-food",
+          "description": "Змейка получает не менее одного объекта еды.",
+          "scenario_id": "open-main",
+          "rule": {
+            "type": "food_eaten",
+            "minimum": 1
+          }
+        },
+        {
+          "id": "obstacle-route-runs",
+          "description": "Алгоритм исполняется без runtime-ошибки.",
+          "scenario_id": "obstacle-route",
+          "rule": {
+            "type": "valid_execution"
+          }
+        },
+        {
+          "id": "obstacle-route-food",
+          "description": "Змейка получает не менее одного объекта еды.",
+          "scenario_id": "obstacle-route",
+          "rule": {
+            "type": "food_eaten",
+            "minimum": 1
+          }
+        },
+        {
+          "id": "maze-route-runs",
+          "description": "Алгоритм исполняется без runtime-ошибки.",
+          "scenario_id": "maze-route",
+          "rule": {
+            "type": "valid_execution"
+          }
+        },
+        {
+          "id": "maze-route-food",
+          "description": "Змейка получает не менее одного объекта еды.",
+          "scenario_id": "maze-route",
+          "rule": {
+            "type": "food_eaten",
+            "minimum": 1
+          }
+        }
+      ],
+      "hints": [
+        {
+          "level": 1,
+          "text": "Очередь и множество помогают обходить клетки без повторов. Обойдите клетки и отмечайте посещённые позиции."
+        },
+        {
+          "level": 2,
+          "text": "Используйте ближайшую еду и проверьте ход через state.is_safe(direction)."
+        },
+        {
+          "level": 3,
+          "text": "Сравните расстояние от следующей клетки до еды; head().stepped(direction) возвращает Option<Position>."
+        },
+        {
+          "level": 4,
+          "text": "Среди безопасных ходов выберите ход с минимальным расстоянием до еды; без еды продолжайте текущее направление."
+        }
+      ],
+      "solution_code": "fn decide(state: &GameState) -> Direction {\n    use std::collections::{HashSet, VecDeque};\n    let start = state.head();\n    let goals = state.food.iter().copied().collect::<HashSet<_>>();\n    let safe = state.safe_directions();\n    if goals.is_empty() { return safe.first().copied().unwrap_or(state.direction()); }\n    let mut queue = VecDeque::new();\n    let mut visited = HashSet::new();\n    for direction in Direction::all() {\n        if safe.contains(&direction) {\n            if let Some(next) = start.stepped(direction) {\n                if visited.insert(next) { queue.push_back((next, direction)); }\n            }\n        }\n    }\n    while let Some((position, first_step)) = queue.pop_front() {\n        if goals.contains(&position) { return first_step; }\n        for direction in Direction::all() {\n            if let Some(next) = position.stepped(direction) {\n                let open = matches!(state.get_cell(next), Some(Cell::Empty) | Some(Cell::Food));\n                if state.is_inside(next) && open && visited.insert(next) {\n                    queue.push_back((next, first_step));\n                }\n            }\n        }\n    }\n    safe.first().copied().unwrap_or(state.direction())\n}",
+      "solution_explanation": "Эталон применяет тему «VecDeque, HashSet и обход графа» в функции decide. Он читает GameState, проверяет допустимые ходы и возвращает Direction. Посмотрите, как изучаемая конструкция участвует в выборе направления. Просмотр ответа отмечается отдельно и не завершает урок.",
+      "concepts": [
+        "VecDeque",
+        "HashSet",
+        "граф"
+      ],
+      "prerequisites": [
+        "rust-26-let"
+      ],
+      "estimated_minutes": 17
+    },
+    {
+      "id": "rust-28-coordinates",
+      "order": 28,
+      "chapter_id": "chapter-07",
+      "title": "BFS: кратчайший путь к еде",
+      "description": "BFS обходит граф слоями и находит кратчайший путь.",
+      "learning_goal": "Найдите безопасный маршрут до еды.",
+      "theory": "BFS ищет кратчайший путь в невзвешенной сетке. Когда впервые обнаружили клетку еды, сохранённый первый шаг пути — направление, которое нужно вернуть. В очередь кладите только клетки внутри поля и проходимые по `get_cell`; проверяйте посещённость до добавления. При отсутствии еды или пути используйте безопасный запасной ход. Частая ошибка — возвращать последний шаг маршрута вместо первого.",
+      "example_code": "fn decide(state: &GameState) -> Direction {\n    use std::collections::{HashSet, VecDeque};\n    let start = state.head();\n    let goals = state.food.iter().copied().collect::<HashSet<_>>();\n    let safe = state.safe_directions();\n    if goals.is_empty() { return safe.first().copied().unwrap_or(state.direction()); }\n    let mut queue = VecDeque::new();\n    let mut visited = HashSet::new();\n    for direction in Direction::all() {\n        if safe.contains(&direction) {\n            if let Some(next) = start.stepped(direction) {\n                if visited.insert(next) { queue.push_back((next, direction)); }\n            }\n        }\n    }\n    while let Some((position, first_step)) = queue.pop_front() {\n        if goals.contains(&position) { return first_step; }\n        for direction in Direction::all() {\n            if let Some(next) = position.stepped(direction) {\n                let open = matches!(state.get_cell(next), Some(Cell::Empty) | Some(Cell::Food));\n                if state.is_inside(next) && open && visited.insert(next) {\n                    queue.push_back((next, first_step));\n                }\n            }\n        }\n    }\n    safe.first().copied().unwrap_or(state.direction())\n}",
+      "task": "Измените настоящий Rust-исходник так, чтобы выполнить цель: Найдите безопасный маршрут до еды. Скомпилируйте код, понаблюдайте за змейкой и нажмите «Проверить решение». Проверка оценивает фактическое движение, а не сравнивает исходник с эталоном.",
+      "starter_code": "fn decide(state: &GameState) -> Direction {\n    // Найдите безопасный маршрут до еды.\n    state.direction()\n}",
+      "scenarios": [
+        {
+          "scenario_id": "demo-line",
+          "role": "demonstration"
+        },
+        {
+          "scenario_id": "open-main",
+          "role": "primary"
+        },
+        {
+          "scenario_id": "obstacle-route",
+          "role": "additional"
+        },
+        {
+          "scenario_id": "maze-route",
+          "role": "additional"
+        }
+      ],
+      "criteria": [
+        {
+          "id": "open-main-runs",
+          "description": "Алгоритм исполняется без runtime-ошибки.",
+          "scenario_id": "open-main",
+          "rule": {
+            "type": "valid_execution"
+          }
+        },
+        {
+          "id": "open-main-food",
+          "description": "Змейка получает не менее одного объекта еды.",
+          "scenario_id": "open-main",
+          "rule": {
+            "type": "food_eaten",
+            "minimum": 1
+          }
+        },
+        {
+          "id": "obstacle-route-runs",
+          "description": "Алгоритм исполняется без runtime-ошибки.",
+          "scenario_id": "obstacle-route",
+          "rule": {
+            "type": "valid_execution"
+          }
+        },
+        {
+          "id": "obstacle-route-food",
+          "description": "Змейка получает не менее одного объекта еды.",
+          "scenario_id": "obstacle-route",
+          "rule": {
+            "type": "food_eaten",
+            "minimum": 1
+          }
+        },
+        {
+          "id": "maze-route-runs",
+          "description": "Алгоритм исполняется без runtime-ошибки.",
+          "scenario_id": "maze-route",
+          "rule": {
+            "type": "valid_execution"
+          }
+        },
+        {
+          "id": "maze-route-food",
+          "description": "Змейка получает не менее одного объекта еды.",
+          "scenario_id": "maze-route",
+          "rule": {
+            "type": "food_eaten",
+            "minimum": 1
+          }
+        }
+      ],
+      "hints": [
+        {
+          "level": 1,
+          "text": "BFS обходит граф слоями и находит кратчайший путь. Найдите безопасный маршрут до еды."
+        },
+        {
+          "level": 2,
+          "text": "Используйте ближайшую еду и проверьте ход через state.is_safe(direction)."
+        },
+        {
+          "level": 3,
+          "text": "Сравните расстояние от следующей клетки до еды; head().stepped(direction) возвращает Option<Position>."
+        },
+        {
+          "level": 4,
+          "text": "Среди безопасных ходов выберите ход с минимальным расстоянием до еды; без еды продолжайте текущее направление."
+        }
+      ],
+      "solution_code": "fn decide(state: &GameState) -> Direction {\n    use std::collections::{HashSet, VecDeque};\n    let start = state.head();\n    let goals = state.food.iter().copied().collect::<HashSet<_>>();\n    let safe = state.safe_directions();\n    if goals.is_empty() { return safe.first().copied().unwrap_or(state.direction()); }\n    let mut queue = VecDeque::new();\n    let mut visited = HashSet::new();\n    for direction in Direction::all() {\n        if safe.contains(&direction) {\n            if let Some(next) = start.stepped(direction) {\n                if visited.insert(next) { queue.push_back((next, direction)); }\n            }\n        }\n    }\n    while let Some((position, first_step)) = queue.pop_front() {\n        if goals.contains(&position) { return first_step; }\n        for direction in Direction::all() {\n            if let Some(next) = position.stepped(direction) {\n                let open = matches!(state.get_cell(next), Some(Cell::Empty) | Some(Cell::Food));\n                if state.is_inside(next) && open && visited.insert(next) {\n                    queue.push_back((next, first_step));\n                }\n            }\n        }\n    }\n    safe.first().copied().unwrap_or(state.direction())\n}",
+      "solution_explanation": "Эталон применяет тему «BFS: кратчайший путь к еде» в функции decide. Он читает GameState, проверяет допустимые ходы и возвращает Direction. Посмотрите, как изучаемая конструкция участвует в выборе направления. Просмотр ответа отмечается отдельно и не завершает урок.",
+      "concepts": [
+        "BFS",
+        "очередь",
+        "маршрут"
+      ],
+      "prerequisites": [
+        "rust-27-types"
+      ],
+      "estimated_minutes": 17
+    }
+  ]
+}

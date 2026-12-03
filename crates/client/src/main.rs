@@ -1,5 +1,6 @@
 mod bots;
 mod render;
+mod workshop;
 
 use std::{collections::BTreeMap, path::PathBuf, time::Duration};
 
@@ -293,7 +294,7 @@ fn debug_arena_config() -> ArenaConfig {
 
 fn window_conf() -> Conf {
     Conf {
-        window_title: "Rust Arena — algorithm debug client".to_owned(),
+        window_title: "Rust Arena — мастерская алгоритмов".to_owned(),
         window_width: 1280,
         window_height: 860,
         window_resizable: true,
@@ -303,6 +304,19 @@ fn window_conf() -> Conf {
 
 #[macroquad::main(window_conf)]
 async fn main() {
+    let arguments = std::env::args_os().skip(1).collect::<Vec<_>>();
+    let first = arguments
+        .first()
+        .and_then(|argument| argument.to_str())
+        .unwrap_or_default();
+    if first == "--debug" || first == "--bot" || first == "--legacy-debug" {
+        run_debug_client().await;
+    } else {
+        workshop::run(arguments).await;
+    }
+}
+
+async fn run_debug_client() {
     let user_program = match load_user_program() {
         Ok(program) => program,
         Err(error) => {
@@ -391,24 +405,37 @@ async fn main() {
 
 fn load_user_program() -> Result<Option<CompiledBot>, String> {
     let mut arguments = std::env::args_os().skip(1);
-    let Some(argument) = arguments.next() else {
+    let Some(mut argument) = arguments.next() else {
         return Ok(None);
     };
-    if argument.to_str() != Some("--bot") {
-        return Err(
-            "использование: cargo run -p rust-arena-client -- [--bot путь/к/bot.rs]".to_owned(),
-        );
+    if argument == "--debug" || argument == "--legacy-debug" {
+        let Some(next) = arguments.next() else {
+            return Ok(None);
+        };
+        argument = next;
     }
+    let (flag, compile_sdk) = match argument.to_str() {
+        Some("--bot") => ("--bot", false),
+        Some("--sdk-bot") => ("--sdk-bot", true),
+        _ => {
+            return Err("использование: cargo run -p rust-arena-client -- [--bot путь/к/legacy.rs | --sdk-bot путь/к/алгоритму.rs]".to_owned());
+        }
+    };
     let path = arguments
         .next()
         .map(PathBuf::from)
-        .ok_or_else(|| "после --bot укажите путь к исходному файлу Rust".to_owned())?;
+        .ok_or_else(|| format!("после {flag} укажите путь к исходному файлу Rust"))?;
     if arguments.next().is_some() {
-        return Err("поддерживается только один аргумент --bot <путь>".to_owned());
+        return Err(format!("поддерживается только один аргумент {flag} <путь>"));
     }
 
     let compiler = BotCompiler::default();
-    let compilation = match compiler.compile_file(&path) {
+    let result = if compile_sdk {
+        compiler.compile_sdk_file(&path)
+    } else {
+        compiler.compile_file(&path)
+    };
+    let compilation = match result {
         Ok(result) => result,
         Err(error) => {
             if let BotError::CompilationFailed { diagnostics, .. } = &error {

@@ -1,0 +1,41 @@
+{
+  "version": 1,
+  "id": "rust-arena-foundations",
+  "title": "Rust для алгоритмов змейки",
+  "description": "32 практических урока — от первой функции decide до самостоятельной стратегии на арене.",
+  "scenarios_file": "scenarios.json",
+  "chapters": [
+    {
+      "id": "chapter-01",
+      "file": "chapters/chapter-01.json"
+    },
+    {
+      "id": "chapter-02",
+      "file": "chapters/chapter-02.json"
+    },
+    {
+      "id": "chapter-03",
+      "file": "chapters/chapter-03.json"
+    },
+    {
+      "id": "chapter-04",
+      "file": "chapters/chapter-04.json"
+    },
+    {
+      "id": "chapter-05",
+      "file": "chapters/chapter-05.json"
+    },
+    {
+      "id": "chapter-06",
+      "file": "chapters/chapter-06.json"
+    },
+    {
+      "id": "chapter-07",
+      "file": "chapters/chapter-07.json"
+    },
+    {
+      "id": "chapter-08",
+      "file": "chapters/chapter-08.json"
+    }
+  ]
+}

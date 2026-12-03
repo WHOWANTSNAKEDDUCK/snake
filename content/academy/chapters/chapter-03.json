@@ -1,0 +1,373 @@
+{
+  "id": "chapter-03",
+  "order": 3,
+  "title": "Циклы и массивы",
+  "description": "Перебирайте допустимые направления и завершайте поиск.",
+  "outcome": "Алгоритм перебирает допустимые направления циклом.",
+  "lessons": [
+    {
+      "id": "rust-09-start",
+      "order": 9,
+      "chapter_id": "chapter-03",
+      "title": "Массив направлений",
+      "description": "Массив хранит значения одного типа фиксированной длины.",
+      "learning_goal": "Проверьте несколько направлений в заданном порядке.",
+      "theory": "Массив `[a, b, c, d]` содержит фиксированное число значений одного типа. Массив направлений задаёт порядок проверки и делает выбор воспроизводимым. Его можно пройти циклом `for direction in directions`. Частая ошибка — индексировать массив вне диапазона; прямой перебор безопаснее.",
+      "example_code": "fn decide(s:&GameState)->Direction{let order=[Direction::Up,Direction::Right,Direction::Down,Direction::Left];let Some(f)=s.nearest_food()else{return s.direction();};let mut b=s.direction();let mut score=u64::MAX;for d in order{if s.is_safe(d){if let Some(p)=s.head().stepped(d){let x=p.manhattan_distance(f);if x<score{score=x;b=d;}}}}b}",
+      "task": "Измените настоящий Rust-исходник так, чтобы выполнить цель: Проверьте несколько направлений в заданном порядке. Скомпилируйте код, понаблюдайте за змейкой и нажмите «Проверить решение». Проверка оценивает фактическое движение, а не сравнивает исходник с эталоном.",
+      "starter_code": "fn decide(state: &GameState) -> Direction {\n    // Проверьте несколько направлений в заданном порядке.\n    state.direction()\n}",
+      "scenarios": [
+        {
+          "scenario_id": "demo-line",
+          "role": "demonstration"
+        },
+        {
+          "scenario_id": "open-main",
+          "role": "primary"
+        },
+        {
+          "scenario_id": "open-alt",
+          "role": "additional"
+        }
+      ],
+      "criteria": [
+        {
+          "id": "open-main-runs",
+          "description": "Алгоритм исполняется без runtime-ошибки.",
+          "scenario_id": "open-main",
+          "rule": {
+            "type": "valid_execution"
+          }
+        },
+        {
+          "id": "open-main-food",
+          "description": "Змейка получает не менее одного объекта еды.",
+          "scenario_id": "open-main",
+          "rule": {
+            "type": "food_eaten",
+            "minimum": 1
+          }
+        },
+        {
+          "id": "open-alt-runs",
+          "description": "Алгоритм исполняется без runtime-ошибки.",
+          "scenario_id": "open-alt",
+          "rule": {
+            "type": "valid_execution"
+          }
+        },
+        {
+          "id": "open-alt-food",
+          "description": "Змейка получает не менее одного объекта еды.",
+          "scenario_id": "open-alt",
+          "rule": {
+            "type": "food_eaten",
+            "minimum": 1
+          }
+        }
+      ],
+      "hints": [
+        {
+          "level": 1,
+          "text": "Массив хранит значения одного типа фиксированной длины. Проверьте несколько направлений в заданном порядке."
+        },
+        {
+          "level": 2,
+          "text": "Используйте ближайшую еду и проверьте ход через state.is_safe(direction)."
+        },
+        {
+          "level": 3,
+          "text": "Сравните расстояние от следующей клетки до еды; head().stepped(direction) возвращает Option<Position>."
+        },
+        {
+          "level": 4,
+          "text": "Среди безопасных ходов выберите ход с минимальным расстоянием до еды; без еды продолжайте текущее направление."
+        }
+      ],
+      "solution_code": "fn decide(s:&GameState)->Direction{let order=[Direction::Up,Direction::Right,Direction::Down,Direction::Left];let Some(f)=s.nearest_food()else{return s.direction();};let mut b=s.direction();let mut score=u64::MAX;for d in order{if s.is_safe(d){if let Some(p)=s.head().stepped(d){let x=p.manhattan_distance(f);if x<score{score=x;b=d;}}}}b}",
+      "solution_explanation": "Эталон применяет тему «Массив направлений» в функции decide. Он читает GameState, проверяет допустимые ходы и возвращает Direction. Посмотрите, как изучаемая конструкция участвует в выборе направления. Просмотр ответа отмечается отдельно и не завершает урок.",
+      "concepts": [
+        "массив",
+        "индекс",
+        "Direction"
+      ],
+      "prerequisites": [
+        "rust-08-coordinates"
+      ],
+      "estimated_minutes": 13
+    },
+    {
+      "id": "rust-10-let",
+      "order": 10,
+      "chapter_id": "chapter-03",
+      "title": "Цикл for",
+      "description": "for по очереди обрабатывает элементы набора.",
+      "learning_goal": "Переберите допустимые ходы.",
+      "theory": "`for item in items` запускает тело для каждого элемента последовательности, после чего завершается сам. Перебирайте `Direction::all()` и пропускайте небезопасные варианты через `continue`. Для каждого безопасного хода сравните расстояние до еды. Частая ошибка — забыть пропустить опасный ход и случайно выбрать его.",
+      "example_code": "fn decide(s:&GameState)->Direction{let Some(food)=s.nearest_food()else{return s.direction();};let mut best=s.direction();let mut distance=u64::MAX;for direction in Direction::all(){if s.is_safe(direction){if let Some(next)=s.head().stepped(direction){let candidate=next.manhattan_distance(food);if candidate<distance{distance=candidate;best=direction;}}}}best}",
+      "task": "Измените настоящий Rust-исходник так, чтобы выполнить цель: Переберите допустимые ходы. Скомпилируйте код, понаблюдайте за змейкой и нажмите «Проверить решение». Проверка оценивает фактическое движение, а не сравнивает исходник с эталоном.",
+      "starter_code": "fn decide(state: &GameState) -> Direction {\n    // Переберите допустимые ходы.\n    state.direction()\n}",
+      "scenarios": [
+        {
+          "scenario_id": "demo-line",
+          "role": "demonstration"
+        },
+        {
+          "scenario_id": "open-main",
+          "role": "primary"
+        },
+        {
+          "scenario_id": "open-alt",
+          "role": "additional"
+        }
+      ],
+      "criteria": [
+        {
+          "id": "open-main-runs",
+          "description": "Алгоритм исполняется без runtime-ошибки.",
+          "scenario_id": "open-main",
+          "rule": {
+            "type": "valid_execution"
+          }
+        },
+        {
+          "id": "open-main-food",
+          "description": "Змейка получает не менее одного объекта еды.",
+          "scenario_id": "open-main",
+          "rule": {
+            "type": "food_eaten",
+            "minimum": 1
+          }
+        },
+        {
+          "id": "open-alt-runs",
+          "description": "Алгоритм исполняется без runtime-ошибки.",
+          "scenario_id": "open-alt",
+          "rule": {
+            "type": "valid_execution"
+          }
+        },
+        {
+          "id": "open-alt-food",
+          "description": "Змейка получает не менее одного объекта еды.",
+          "scenario_id": "open-alt",
+          "rule": {
+            "type": "food_eaten",
+            "minimum": 1
+          }
+        }
+      ],
+      "hints": [
+        {
+          "level": 1,
+          "text": "for по очереди обрабатывает элементы набора. Переберите допустимые ходы."
+        },
+        {
+          "level": 2,
+          "text": "Используйте ближайшую еду и проверьте ход через state.is_safe(direction)."
+        },
+        {
+          "level": 3,
+          "text": "Сравните расстояние от следующей клетки до еды; head().stepped(direction) возвращает Option<Position>."
+        },
+        {
+          "level": 4,
+          "text": "Среди безопасных ходов выберите ход с минимальным расстоянием до еды; без еды продолжайте текущее направление."
+        }
+      ],
+      "solution_code": "fn decide(s:&GameState)->Direction{let Some(food)=s.nearest_food()else{return s.direction();};let mut best=s.direction();let mut distance=u64::MAX;for direction in Direction::all(){if s.is_safe(direction){if let Some(next)=s.head().stepped(direction){let candidate=next.manhattan_distance(food);if candidate<distance{distance=candidate;best=direction;}}}}best}",
+      "solution_explanation": "Эталон применяет тему «Цикл for» в функции decide. Он читает GameState, проверяет допустимые ходы и возвращает Direction. Посмотрите, как изучаемая конструкция участвует в выборе направления. Просмотр ответа отмечается отдельно и не завершает урок.",
+      "concepts": [
+        "for",
+        "итерация",
+        "коллекция"
+      ],
+      "prerequisites": [
+        "rust-09-start"
+      ],
+      "estimated_minutes": 14
+    },
+    {
+      "id": "rust-11-types",
+      "order": 11,
+      "chapter_id": "chapter-03",
+      "title": "Цикл while",
+      "description": "while повторяет блок, пока условие истинно.",
+      "learning_goal": "Завершите перебор после окончания списка.",
+      "theory": "`while условие` повторяет блок, пока условие истинно. Индекс нужно обновлять внутри цикла, иначе он может не измениться и цикл станет бесконечным. При переборе направлений ограничьте индекс длиной массива или вектора. Каждый вызов `decide` имеет конечный бюджет Wasmtime, поэтому бесконечный цикл будет остановлен, но решение будет дисквалифицировано.",
+      "example_code": "fn decide(s:&GameState)->Direction{let Some(f)=s.nearest_food()else{return s.direction();};let v=s.safe_directions();let mut i=0;let mut b=s.direction();let mut score=u64::MAX;while i<v.len(){let d=v[i];if let Some(p)=s.head().stepped(d){let x=p.manhattan_distance(f);if x<score{score=x;b=d;}}i+=1;}b}",
+      "task": "Измените настоящий Rust-исходник так, чтобы выполнить цель: Завершите перебор после окончания списка. Скомпилируйте код, понаблюдайте за змейкой и нажмите «Проверить решение». Проверка оценивает фактическое движение, а не сравнивает исходник с эталоном.",
+      "starter_code": "fn decide(state: &GameState) -> Direction {\n    // Завершите перебор после окончания списка.\n    state.direction()\n}",
+      "scenarios": [
+        {
+          "scenario_id": "demo-line",
+          "role": "demonstration"
+        },
+        {
+          "scenario_id": "open-main",
+          "role": "primary"
+        },
+        {
+          "scenario_id": "open-alt",
+          "role": "additional"
+        }
+      ],
+      "criteria": [
+        {
+          "id": "open-main-runs",
+          "description": "Алгоритм исполняется без runtime-ошибки.",
+          "scenario_id": "open-main",
+          "rule": {
+            "type": "valid_execution"
+          }
+        },
+        {
+          "id": "open-main-food",
+          "description": "Змейка получает не менее одного объекта еды.",
+          "scenario_id": "open-main",
+          "rule": {
+            "type": "food_eaten",
+            "minimum": 1
+          }
+        },
+        {
+          "id": "open-alt-runs",
+          "description": "Алгоритм исполняется без runtime-ошибки.",
+          "scenario_id": "open-alt",
+          "rule": {
+            "type": "valid_execution"
+          }
+        },
+        {
+          "id": "open-alt-food",
+          "description": "Змейка получает не менее одного объекта еды.",
+          "scenario_id": "open-alt",
+          "rule": {
+            "type": "food_eaten",
+            "minimum": 1
+          }
+        }
+      ],
+      "hints": [
+        {
+          "level": 1,
+          "text": "while повторяет блок, пока условие истинно. Завершите перебор после окончания списка."
+        },
+        {
+          "level": 2,
+          "text": "Используйте ближайшую еду и проверьте ход через state.is_safe(direction)."
+        },
+        {
+          "level": 3,
+          "text": "Сравните расстояние от следующей клетки до еды; head().stepped(direction) возвращает Option<Position>."
+        },
+        {
+          "level": 4,
+          "text": "Среди безопасных ходов выберите ход с минимальным расстоянием до еды; без еды продолжайте текущее направление."
+        }
+      ],
+      "solution_code": "fn decide(s:&GameState)->Direction{let Some(f)=s.nearest_food()else{return s.direction();};let v=s.safe_directions();let mut i=0;let mut b=s.direction();let mut score=u64::MAX;while i<v.len(){let d=v[i];if let Some(p)=s.head().stepped(d){let x=p.manhattan_distance(f);if x<score{score=x;b=d;}}i+=1;}b}",
+      "solution_explanation": "Эталон применяет тему «Цикл while» в функции decide. Он читает GameState, проверяет допустимые ходы и возвращает Direction. Посмотрите, как изучаемая конструкция участвует в выборе направления. Просмотр ответа отмечается отдельно и не завершает урок.",
+      "concepts": [
+        "while",
+        "условие",
+        "выход"
+      ],
+      "prerequisites": [
+        "rust-10-let"
+      ],
+      "estimated_minutes": 14
+    },
+    {
+      "id": "rust-12-coordinates",
+      "order": 12,
+      "chapter_id": "chapter-03",
+      "title": "loop, break и continue",
+      "description": "loop повторяется явно; break завершает его, continue пропускает итерацию.",
+      "learning_goal": "Завершите поиск после подходящего хода.",
+      "theory": "`loop` повторяется без условия; `break` завершает его, а `continue` сразу начинает следующую итерацию. Удобно искать первый ход, который одновременно безопасен и приближает к цели. Цикл внутри `decide` не делает несколько игровых ходов: ядро всё равно применит только одно возвращённое направление. Частая ошибка — выйти на первом безопасном ходе, не сравнив остальные.",
+      "example_code": "fn decide(s:&GameState)->Direction{let Some(f)=s.nearest_food()else{return s.direction();};let mut b=s.direction();let mut score=u64::MAX;for d in Direction::all(){if !s.is_safe(d){continue;}if let Some(p)=s.head().stepped(d){let x=p.manhattan_distance(f);if x<score{score=x;b=d;}}}b}",
+      "task": "Измените настоящий Rust-исходник так, чтобы выполнить цель: Завершите поиск после подходящего хода. Скомпилируйте код, понаблюдайте за змейкой и нажмите «Проверить решение». Проверка оценивает фактическое движение, а не сравнивает исходник с эталоном.",
+      "starter_code": "fn decide(state: &GameState) -> Direction {\n    // Завершите поиск после подходящего хода.\n    state.direction()\n}",
+      "scenarios": [
+        {
+          "scenario_id": "demo-line",
+          "role": "demonstration"
+        },
+        {
+          "scenario_id": "open-main",
+          "role": "primary"
+        },
+        {
+          "scenario_id": "open-alt",
+          "role": "additional"
+        }
+      ],
+      "criteria": [
+        {
+          "id": "open-main-runs",
+          "description": "Алгоритм исполняется без runtime-ошибки.",
+          "scenario_id": "open-main",
+          "rule": {
+            "type": "valid_execution"
+          }
+        },
+        {
+          "id": "open-main-food",
+          "description": "Змейка получает не менее одного объекта еды.",
+          "scenario_id": "open-main",
+          "rule": {
+            "type": "food_eaten",
+            "minimum": 1
+          }
+        },
+        {
+          "id": "open-alt-runs",
+          "description": "Алгоритм исполняется без runtime-ошибки.",
+          "scenario_id": "open-alt",
+          "rule": {
+            "type": "valid_execution"
+          }
+        },
+        {
+          "id": "open-alt-food",
+          "description": "Змейка получает не менее одного объекта еды.",
+          "scenario_id": "open-alt",
+          "rule": {
+            "type": "food_eaten",
+            "minimum": 1
+          }
+        }
+      ],
+      "hints": [
+        {
+          "level": 1,
+          "text": "loop повторяется явно; break завершает его, continue пропускает итерацию. Завершите поиск после подходящего хода."
+        },
+        {
+          "level": 2,
+          "text": "Используйте ближайшую еду и проверьте ход через state.is_safe(direction)."
+        },
+        {
+          "level": 3,
+          "text": "Сравните расстояние от следующей клетки до еды; head().stepped(direction) возвращает Option<Position>."
+        },
+        {
+          "level": 4,
+          "text": "Среди безопасных ходов выберите ход с минимальным расстоянием до еды; без еды продолжайте текущее направление."
+        }
+      ],
+      "solution_code": "fn decide(s:&GameState)->Direction{let Some(f)=s.nearest_food()else{return s.direction();};let mut b=s.direction();let mut score=u64::MAX;for d in Direction::all(){if !s.is_safe(d){continue;}if let Some(p)=s.head().stepped(d){let x=p.manhattan_distance(f);if x<score{score=x;b=d;}}}b}",
+      "solution_explanation": "Эталон применяет тему «loop, break и continue» в функции decide. Он читает GameState, проверяет допустимые ходы и возвращает Direction. Посмотрите, как изучаемая конструкция участвует в выборе направления. Просмотр ответа отмечается отдельно и не завершает урок.",
+      "concepts": [
+        "loop",
+        "break",
+        "continue"
+      ],
+      "prerequisites": [
+        "rust-11-types"
+      ],
+      "estimated_minutes": 14
+    }
+  ]
+}
