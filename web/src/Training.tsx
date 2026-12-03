@@ -21,7 +21,7 @@ export function Training() {
 
   return <>
     <header className="top"><div className="shell top-inner">
-      <div className="brand"><span className="brand-icon"><Sprout size={20} /></span>Алгоритм<span className="brand-accent">.Арена</span></div>
+      <a className="brand live-brand" href="/"><span className="brand-icon"><Sprout size={20} /></span>Алгоритм<span className="brand-accent">.Арена</span></a>
       <span className="top-mode"><span className="live-dot" /> Тренировочный режим</span>
     </div></header>
     <main className="shell">
@@ -48,7 +48,10 @@ function readDraft(level: LevelDetail) {
   catch { return level.starter; }
 }
 
-export function Workspace({ level, client = api, localDraft = true }: { level: LevelDetail; client?: TrainingClient; localDraft?: boolean }) {
+export function Workspace({ level, client = api, localDraft = true, sourceChanged, draftStatus, submission }: {
+  level: LevelDetail; client?: TrainingClient; localDraft?: boolean;
+  sourceChanged?: (source: string) => void; draftStatus?: React.ReactNode; submission?: React.ReactNode;
+}) {
   const [code, setCode] = useState(() => localDraft ? readDraft(level) : level.starter);
   const [saved, setSaved] = useState(true);
   const [session, setSession] = useState<Session>();
@@ -79,6 +82,7 @@ export function Workspace({ level, client = api, localDraft = true }: { level: L
 
   function changeCode(value: string) {
     currentSource.current = value;
+    sourceChanged?.(value);
     setCode(value);
     setDiagnostic(undefined);
     setMessage("");
@@ -166,7 +170,7 @@ export function Workspace({ level, client = api, localDraft = true }: { level: L
         <Editor initial={code} onChange={changeCode} editorRef={editor} marks={{ error: diagnostic?.line, move: stale ? undefined : session?.move_line ?? undefined }} />
       </div>
       <div className="editor-toolbar">
-        <span className="save-status">{localDraft ? saved ? <><Check size={14} /> Черновик в браузере</> : "Черновик не сохранился" : "Тестовый код"}</span>
+        <span className="save-status">{draftStatus ?? (localDraft ? saved ? <><Check size={14} /> Черновик в браузере</> : "Черновик не сохранился" : "Тестовый код")}</span>
         <button disabled={busy || playing} onClick={() => {
           const source = currentSource.current;
           void perform(async () => {
@@ -174,6 +178,7 @@ export function Workspace({ level, client = api, localDraft = true }: { level: L
             if (alive.current && currentSource.current === source) { setDiagnostic(undefined); setNotice("success"); setMessage("Ошибок нет. Можно запускать алгоритм."); }
           }, false, source);
         }}><Check size={16} /> Проверить</button>
+        {submission}
       </div>
       <div className="output">
         <div className="output-title"><Terminal size={15} /> Результат</div>

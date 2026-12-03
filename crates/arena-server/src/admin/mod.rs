@@ -1,6 +1,7 @@
 //! Административный API школьной арены.
 
 mod levels;
+pub(crate) mod live;
 mod store;
 
 use std::{
@@ -36,10 +37,13 @@ type Result<T, E = Error> = std::result::Result<T, E>;
 pub struct AdminStore {
     db: Mutex<Connection>,
     workers: Arc<Semaphore>,
+    waiting: Semaphore,
     sessions: Mutex<BTreeMap<Uuid, Instant>>,
     attempts: Mutex<VecDeque<Instant>>,
     secure_cookie: bool,
     preview: training::Sessions,
+    live: live::Live,
+    public_origin: Option<String>,
 }
 
 impl AdminStore {
@@ -52,11 +56,43 @@ impl AdminStore {
         Ok(Self {
             db: store::open(path, password)?,
             workers: Arc::new(Semaphore::new(8)),
+            waiting: Semaphore::new(128),
             sessions: Mutex::default(),
             attempts: Mutex::default(),
             secure_cookie,
             preview: training::Sessions::default(),
+            live: live::Live::default(),
+            public_origin: None,
         })
+    }
+
+    /// Настраивает адрес, публикуемый для входа с проектора.
+    pub fn with_public_origin(mut self, address: Option<&str>) -> Result<Self> {
+        if let Some(address) = address {
+            let uri: axum::http::Uri = address
+                .parse()
+                .map_err(|_| Error::invalid("Проверь ARENA_PUBLIC_URL."))?;
+            let scheme = uri
+                .scheme_str()
+                .filter(|scheme| matches!(*scheme, "http" | "https"));
+            if let (Some(scheme), Some(authority)) = (scheme, uri.authority())
+                && matches!(uri.path(), "" | "/")
+                && uri.query().is_none()
+                && !authority.as_str().contains('@')
+            {
+                self.public_origin = Some(format!("{scheme}://{authority}"));
+            } else {
+                return Err(Error::invalid(
+                    "ARENA_PUBLIC_URL должен содержать только http(s), адрес и порт.",
+                ));
+            }
+        }
+        Ok(self)
+    }
+
+    /// Выполняет серверные часы и шаги общих матчей.
+    pub async fn run_contests(self: Arc<Self>) {
+        live::run(self).await;
     }
 
     async fn database<T: Send + 'static>(
@@ -74,11 +110,16 @@ impl AdminStore {
         self: &Arc<Self>,
         action: impl FnOnce(&Self) -> Result<T> + Send + 'static,
     ) -> Result<T> {
-        let permit = self
-            .workers
-            .clone()
-            .try_acquire_owned()
+        let queued = self
+            .waiting
+            .try_acquire()
             .map_err(|_| Error::unavailable())?;
+        let permit =
+            tokio::time::timeout(Duration::from_secs(2), self.workers.clone().acquire_owned())
+                .await
+                .map_err(|_| Error::unavailable())?
+                .map_err(|_| Error::unavailable())?;
+        drop(queued);
         let state = self.clone();
         tokio::task::spawn_blocking(move || {
             // Лимит сохраняется, даже если клиент бросил HTTP-запрос.
@@ -134,10 +175,12 @@ pub(super) fn router(state: Arc<AdminStore>) -> Router {
         .route("/competitions/{id}", axum::routing::put(update_competition))
         .route("/competitions/{id}/duplicate", post(duplicate))
         .route("/competitions/{id}/archive", post(archive))
+        .route("/competitions/demo", post(demo))
         .route("/preview", post(preview))
         .route("/preview/check", post(preview_check))
         .route("/preview/sessions", post(preview_create))
         .nest("/preview", training::session_routes(state.preview.clone()))
+        .merge(live::admin_routes())
         .route_layer(middleware::from_fn_with_state(state.clone(), authorize));
     Router::new()
         .route("/login", post(login))
@@ -371,6 +414,10 @@ async fn archive(
         .database(move |db| store::archive(db, id))
         .await
         .map(Json)
+}
+
+async fn demo(State(state): State<Arc<AdminStore>>) -> Result<Json<store::Competition>> {
+    state.database(store::create_demo).await.map(Json)
 }
 
 fn scenario(level: &LevelDraft) -> Result<Scenario> {

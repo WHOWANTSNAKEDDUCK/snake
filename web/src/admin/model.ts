@@ -18,6 +18,7 @@ export const headingVectors = { up: [0, -1], right: [1, 0], down: [0, 1], left: 
 export const headingLabels = { up: "Вверх", right: "Вправо", down: "Вниз", left: "Влево" };
 export const difficulties = { beginner: "Начальный", intermediate: "Средний", advanced: "Продвинутый" };
 export const statusLabels = { draft: "Черновик", ready: "Готово", archived: "Архив" };
+export const MAX_PLAYERS = 30;
 
 export const blankLevel = (): Draft => ({
   title: "", description: "", difficulty: "beginner", loops: false, conditions: false, logic: false,
@@ -41,7 +42,7 @@ function firstCell(start: Start) {
 export function mapIssue(draft: Draft): string {
   if (!Number.isInteger(draft.width) || !Number.isInteger(draft.height) ||
       draft.width < 4 || draft.width > 40 || draft.height < 4 || draft.height > 40) return "Размер поля должен быть от 4 до 40 клеток.";
-  if (!Number.isInteger(draft.players) || draft.players < 1 || draft.players > 8 || draft.starts.length !== draft.players) return "Расставь по одной змейке на каждого участника.";
+  if (!Number.isInteger(draft.players) || draft.players < 1 || draft.players > MAX_PLAYERS || draft.starts.length !== draft.players) return "Расставь по одной змейке на каждого участника.";
   if (!Number.isInteger(draft.length) || draft.length < 1 || draft.length > 12) return "Начальная длина должна быть от 1 до 12.";
   const bodies = draft.starts.flatMap(start => body(start, draft.length));
   const objects = [...draft.obstacles, ...draft.food, ...bodies];
@@ -89,7 +90,7 @@ function reachesGoal(draft: Draft, start: Point, goal: Point): boolean {
 
 export function placeStarts(draft: Draft): Start[] {
   if (!Number.isInteger(draft.length) || draft.length < 1 || draft.length > 12 ||
-      !Number.isInteger(draft.players) || draft.players < 1 || draft.players > 8) return [];
+      !Number.isInteger(draft.players) || draft.players < 1 || draft.players > MAX_PLAYERS) return [];
   const blocked = new Set([...draft.food, ...draft.obstacles].map(key));
   if (draft.objective.kind === "reach" && draft.objective.cell) blocked.add(key(draft.objective.cell));
   const candidates: Start[] = [];

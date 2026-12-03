@@ -135,8 +135,10 @@ impl LevelDraft {
         if !(4..=40).contains(&self.width) || !(4..=40).contains(&self.height) {
             return Err("Ширина и высота должны быть от 4 до 40 клеток.".into());
         }
-        if !(1..=8).contains(&self.players) || self.starts.len() != self.players {
-            return Err("Укажи от 1 до 8 участников и ровно один старт на каждого.".into());
+        if !(1..=arena_core::config::MAX_SNAKES).contains(&self.players)
+            || self.starts.len() != self.players
+        {
+            return Err("Укажи от 1 до 30 участников и ровно один старт на каждого.".into());
         }
         if !(1..=12).contains(&self.length)
             || !(1..=5000).contains(&self.max_steps)
@@ -356,15 +358,145 @@ pub(super) fn templates() -> Vec<LevelDraft> {
             difficulty: Difficulty::Advanced, loops: true, conditions: true, logic: true,
             obstacles: vec![p(4,2), p(4,3), p(4,4), p(4,5), p(5,4), p(6,4)],
             objective: Objective::Reach { cell: p(8,1) },
-            starter: "повторять всегда\n    если справа свободно\n        вправо\n    иначе\n        вверх\n    конец\nконец".into(), ..base.clone() },
+            starter: "пока справа свободно\n    вправо\nконец\nвверх\nпока справа свободно\n    вправо\nконец".into(), ..base.clone() },
         LevelDraft { title: "Охота за едой".into(), description: "Собери как можно больше ягод за восемь шагов. Сравни маршруты по очкам.".into(),
             difficulty: Difficulty::Advanced, loops: true, conditions: true, logic: true,
             food: vec![p(2,2), p(3,2), p(5,2), p(7,2)], max_steps: 8, objective: Objective::Score,
-            starter: "повторять всегда\n    если справа свободно\n        вправо\n    иначе\n        вниз\n    конец\nконец".into(), ..base.clone() },
+            starter: "повторять всегда\n    если справа еда или справа свободно и не справа препятствие\n        вправо\n    иначе\n        вниз\n    конец\nконец".into(), ..base.clone() },
         LevelDraft { title: "Королевская битва".into(), description: "Две змейки стартуют зеркально. Собирай ягоды и избегай встречных столкновений.".into(),
             difficulty: Difficulty::Advanced, loops: true, conditions: true, logic: true,
             players: 2, last_survivor: true, objective: Objective::Score, food: vec![p(2,2), p(7,2)],
             starts: vec![Start { cell: p(1,2), direction: Heading::Right }, Start { cell: p(8,2), direction: Heading::Left }],
             starter: "повторять всегда\n    если справа еда\n        вправо\n    иначе если слева еда\n        влево\n    иначе если снизу свободно\n        вниз\n    иначе\n        вверх\n    конец\nконец".into(), ..base },
     ]
+}
+
+pub(super) fn demo_levels() -> Vec<LevelDraft> {
+    let mut level = templates().remove(0);
+    level.width = 18;
+    level.height = 12;
+    level.players = 4;
+    level.length = 2;
+    level.starts = vec![
+        Start {
+            cell: Point { x: 2, y: 2 },
+            direction: Heading::Right,
+        },
+        Start {
+            cell: Point { x: 15, y: 9 },
+            direction: Heading::Left,
+        },
+        Start {
+            cell: Point { x: 2, y: 9 },
+            direction: Heading::Right,
+        },
+        Start {
+            cell: Point { x: 15, y: 2 },
+            direction: Heading::Left,
+        },
+    ];
+    level.starter.clear();
+    level.objective = Objective::Score;
+    level.max_steps = 22;
+    level.ticks_per_second = 4;
+    level.writing_seconds = 90;
+    level.refill_food = true;
+    level.food_target = 8;
+    level.title = "Демо · Первый маршрут".into();
+    level.description =
+        "Доведи змейку до ягоды прямыми командами. Смотри на её старт и направление.".into();
+    level.food = vec![
+        Point { x: 4, y: 2 },
+        Point { x: 13, y: 2 },
+        Point { x: 4, y: 9 },
+        Point { x: 13, y: 9 },
+    ];
+    let mut second = level.clone();
+    second.title = "Демо · Повтори маршрут".into();
+    second.description = "Запиши прямые участки циклами. Выбирай маршрут по своему старту.".into();
+    second.difficulty = Difficulty::Intermediate;
+    second.loops = true;
+    second.seed = 73;
+    let mut third = second.clone();
+    third.title = "Демо · Охота за ягодами".into();
+    third.description =
+        "Проверяй клетки, обходи препятствия и собирай ягоды. Учитывай другие змейки.".into();
+    third.difficulty = Difficulty::Advanced;
+    third.conditions = true;
+    third.logic = true;
+    third.seed = 91;
+    third.obstacles = vec![
+        Point { x: 8, y: 5 },
+        Point { x: 9, y: 5 },
+        Point { x: 8, y: 6 },
+        Point { x: 9, y: 6 },
+    ];
+    vec![level, second, third]
+}
+
+#[cfg(test)]
+mod demo_tests {
+    use super::*;
+    use arena_core::{Arena, MatchState, SnakeStatus};
+    use snake_dsl::step_arena;
+    use std::collections::BTreeMap;
+
+    #[test]
+    fn demonstration_solutions_run_until_the_match_finishes() {
+        let sources = [
+            [
+                include_str!("../../../../bots/demo/01-east.snake"),
+                include_str!("../../../../bots/demo/01-west.snake"),
+            ],
+            [
+                include_str!("../../../../bots/demo/02-east.snake"),
+                include_str!("../../../../bots/demo/02-west.snake"),
+            ],
+            [
+                include_str!("../../../../bots/demo/03-food.snake"),
+                include_str!("../../../../bots/demo/03-keep-going.snake"),
+            ],
+        ];
+        for (ordinal, (level, code)) in demo_levels().into_iter().zip(sources).enumerate() {
+            let seed = u64::from(level.seed) + ordinal as u64;
+            let mut config = level.config().unwrap();
+            shuffled_starts(&mut config, seed);
+            let mut arena = Arena::new(config, seed).unwrap();
+            arena.start().unwrap();
+            let mut bots: BTreeMap<_, _> = arena
+                .snapshot()
+                .snakes
+                .iter()
+                .map(|snake| {
+                    let source = code[usize::from(snake.head.x > 9)];
+                    (
+                        snake.id,
+                        Program::prepare(source, level.features(), Limits::default())
+                            .unwrap()
+                            .instantiate(),
+                    )
+                })
+                .collect();
+            while arena.state() != MatchState::Finished {
+                assert!(
+                    step_arena(&mut arena, &mut bots)
+                        .unwrap()
+                        .failures
+                        .is_empty(),
+                    "раунд {}",
+                    ordinal + 1
+                );
+            }
+            if ordinal < 2 {
+                assert_eq!(arena.logical_step(), level.max_steps);
+                assert!(
+                    arena
+                        .snapshot()
+                        .snakes
+                        .iter()
+                        .all(|snake| snake.status == SnakeStatus::Alive)
+                );
+            }
+        }
+    }
 }

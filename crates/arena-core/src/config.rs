@@ -2,6 +2,9 @@ use std::{collections::HashSet, fmt};
 
 use crate::{Board, BoardError, Position, SnakeConfig};
 
+/// Верхний предел числа змей в одном матче общего игрового ядра.
+pub const MAX_SNAKES: usize = 30;
+
 /// Условие завершения учебного сценария.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum TrainingObjective {
@@ -32,7 +35,7 @@ pub struct ArenaConfig {
     pub food_count: usize,
     /// Очки за один объект еды.
     pub points_per_food: u32,
-    /// Максимальное число участников, от 1 до 8.
+    /// Максимальное число участников, до MAX_SNAKES.
     pub max_snakes: usize,
     /// Включает автоматическое восстановление еды после создания и поедания.
     pub auto_spawn_food: bool,
@@ -76,7 +79,7 @@ pub enum ConfigError {
     InvalidDimensions,
     /// Частота тиков вне диапазона 1..=60.
     InvalidTicksPerSecond,
-    /// Лимит участников вне диапазона 1..=8.
+    /// Лимит участников вне диапазона 1..=MAX_SNAKES.
     InvalidSnakeLimit,
     /// Начальная длина равна нулю или превышает число клеток.
     InvalidInitialLength,
@@ -150,7 +153,7 @@ impl ArenaConfig {
         if !(1..=60).contains(&self.ticks_per_second) {
             return Err(ConfigError::InvalidTicksPerSecond);
         }
-        if !(1..=8).contains(&self.max_snakes) {
+        if !(1..=MAX_SNAKES).contains(&self.max_snakes) {
             return Err(ConfigError::InvalidSnakeLimit);
         }
         if self.initial_snake_length == 0

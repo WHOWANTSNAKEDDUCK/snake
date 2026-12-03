@@ -1,0 +1,103 @@
+import { useEffect, useState } from "react";
+import { requestJson, RequestError, type Board, type LevelDetail, type Point, type Session, type TrainingClient } from "../api";
+
+export type Phase = "draft" | "lobby" | "writing" | "frozen" | "countdown" | "match" | "results" | "finished";
+export type Draft = { revision: number; source: string | null; saved_ms: number | null; ready: boolean; error: string | null };
+export type Player = { id: number; name: string; connected: boolean; ready: boolean; status: string; saved_ms: number | null };
+export type ResultRow = { contestant_id: number; name: string; place: number | null; score: number; length: number; food: number; steps: number; reason: string; algorithm_error: boolean; winner: boolean };
+export type Snapshot = {
+  event: { id: number; code: string; title: string; description: string; players: number; phase: Phase; ordinal: number; round_count: number;
+    deadline_ms: number | null; paused_ms: number | null; interrupted: boolean };
+  round: { title: string; description: string; seconds: number; hz: number; goal: Point | null } | null;
+  participants: Player[]; ready: number; me: number | null; draft: Draft | null; own_error: string | null;
+  arena: Board | null; results: ResultRow[]; totals: { name: string; points: number; place: number }[]; server_ms: number; join_origin?: string | null;
+};
+export const phaseLabel: Record<Phase, string> = {
+  draft: "Черновик", lobby: "Ожидание участников", writing: "Написание алгоритмов",
+  frozen: "Проверка решений", countdown: "До старта матча", match: "Матч",
+  results: "Результаты раунда", finished: "Соревнование завершено",
+};
+export const playerStatus: Record<string, string> = {
+  empty: "Нет черновика", saved: "Черновик сохранён", ready: "Готово", pending: "Проверяется",
+  eligible: "Допущен", invalid: "Ошибка исходника", missing: "Нет решения",
+};
+export const persona = {
+  join: (code: string, name: string) => requestJson<{ id: number }>("/api/contest/join", "POST", { code, name }, false, true),
+  work: (id: string) => requestJson<LevelDetail>(`/api/contest/${id}/work`),
+  save: (id: string, ordinal: number, revision: number, source: string, submit: boolean) =>
+    requestJson<Draft>(`/api/contest/${id}/draft`, "PUT", { ordinal, revision, source, submit }, false, true),
+};
+export function practiceClient(id: string, ordinal: number): TrainingClient {
+  const root = `/api/contest/${id}/practice`;
+  const sessions = "/api/contest/practice/sessions/";
+  return {
+    check: (_level, source) => requestJson(root + "/check", "POST", { ordinal, source }, false, true),
+    create: (_level, source) => requestJson<Session>(root + "/sessions", "POST", { ordinal, source }, false, true),
+    current: id => requestJson(sessions + id),
+    step: id => requestJson(sessions + id + "/step", "POST"),
+    restart: (id, source) => requestJson(sessions + id + "/restart", "POST", { source }),
+    finish: id => requestJson(sessions + id, "DELETE"),
+  };
+}
+export function useLive(path: string, websocket: string) {
+  const [snapshot, setSnapshot] = useState<Snapshot>();
+  const [received, setReceived] = useState(0);
+  const [connected, setConnected] = useState(false);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    let active = true;
+    let live = false;
+    let terminal = false;
+    let socket: WebSocket | undefined;
+    let retry = 0;
+    const accept = (data: Snapshot) => {
+      setSnapshot(previous => previous?.arena && data.arena && previous.event.ordinal === data.event.ordinal
+        && previous.arena.tick === data.arena.tick ? { ...data, arena: previous.arena, round: previous.round } : data);
+      setReceived(performance.now()); setError("");
+    };
+    async function read() {
+      try {
+        const data = await requestJson<Snapshot>(path);
+        if (active && !live) accept(data);
+      } catch (failure) {
+        if (!active || live) return;
+        terminal = failure instanceof RequestError && (failure.status === 401 || failure.status === 403);
+        if (terminal) setSnapshot(undefined);
+        setError((failure as Error).message);
+      }
+    }
+    function connect() {
+      if (!active || terminal) return;
+      const url = new URL(websocket, location.href);
+      url.protocol = location.protocol === "https:" ? "wss:" : "ws:";
+      socket = new WebSocket(url);
+      socket.onmessage = event => {
+        if (!active) return;
+        try { const data = JSON.parse(event.data) as Snapshot; live = true; setConnected(true); accept(data); } catch { socket?.close(); }
+      };
+      socket.onclose = () => {
+        if (!active) return;
+        live = false; setConnected(false);
+        void read();
+        retry = window.setTimeout(connect, 1200);
+      };
+    }
+    setSnapshot(undefined); setConnected(false);
+    void read();
+    connect();
+    return () => { active = false; clearTimeout(retry); socket?.close(); };
+  }, [path, websocket]);
+  return { snapshot, received, connected, error };
+}
+export function Clock({ snapshot, received }: { snapshot: Snapshot; received: number }) {
+  const [now, setNow] = useState(performance.now());
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(performance.now()), 100);
+    return () => window.clearInterval(timer);
+  }, []);
+  const { deadline_ms, paused_ms, phase } = snapshot.event;
+  const millis = paused_ms ?? (deadline_ms === null ? 0 : deadline_ms - snapshot.server_ms - Math.max(now - received, 0));
+  const seconds = Math.max(0, Math.ceil(millis / 1000));
+  return <span className="competition-clock" aria-label="Оставшееся время">{phase === "countdown" ? Math.max(1, seconds)
+    : `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`}</span>;
+}

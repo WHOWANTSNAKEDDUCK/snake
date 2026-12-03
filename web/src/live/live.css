@@ -1,0 +1,75 @@
+.live-brand { text-decoration: none; color: inherit; }
+.link-button { display: inline-flex; gap: 7px; align-items: center; padding: 8px 11px; background: white; border: 1px solid var(--border); border-radius: 7px; color: var(--green); text-decoration: none; font-weight: 650; }
+.link-button:hover { background: #e8f4eb; }
+.home-content { padding-top: clamp(32px, 8vh, 105px); max-width: 930px; }
+.home-content > h1 { font-size: clamp(30px, 5vw, 52px); }
+.home-content p, .live-heading p { max-width: 690px; color: var(--muted); line-height: 1.5; }
+.home-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 15px; margin: 20px 0; }
+.home-card { padding: 20px; }
+.home-actions a { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 9px; color: var(--green); text-decoration: none; }
+.home-actions a:hover { border-color: #83b699; background: #f9fdf9; }
+.home-content > .home-card { max-width: 480px; }
+.return-link { color: var(--green); }
+.live-form { display: grid; gap: 10px; }
+.live-form label { display: grid; gap: 5px; font-size: 14px; font-weight: 650; }
+.live-form input, .conduct-add input { width: 100%; min-width: 0; border: 1px solid var(--border); border-radius: 6px; padding: 8px; font: inherit; }
+.live-primary { background: var(--green); border-color: var(--green); color: white; }
+.live-primary:hover:enabled { background: #115236; }
+.live-main { padding-top: 20px; }
+.live-heading { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 12px; }
+.live-heading p { margin: 4px 0; }
+.timer-block { flex: none; background: #e7f2e8; color: var(--green); border: 1px solid #d2e6d5; border-radius: 10px; padding: 10px 15px; text-align: center; }
+.timer-block small { display: block; }
+.competition-clock { font: 700 clamp(25px, 4vw, 42px) var(--mono); white-space: nowrap; }
+.live-card, .live-results { padding: 14px; margin: 10px 0; }
+.live-card a { color: var(--green); }
+.live-error, .live-connection, .display-connection { padding: 8px 11px; background: #fbefdc; color: #613f13; border-radius: 7px; overflow-wrap: anywhere; }
+.live-error { background: #fcecef; color: #8d2935; }
+.live-error button { margin-left: 5px; }
+.results-table { overflow-x: auto; margin: 10px 0 16px; }
+.results-table table { width: 100%; border-collapse: collapse; text-align: left; }
+.results-table td, .results-table th { padding: 7px 9px; border-bottom: 1px solid var(--border); }
+.results-table th { color: var(--muted); font-size: .9em; }
+.overall { padding: 0; list-style: none; margin: 7px 0; }
+.overall li { display: flex; justify-content: space-between; gap: 9px; padding: 7px 9px; border-bottom: 1px solid var(--border); }
+.conduct-status { display: grid; grid-template-columns: repeat(auto-fit,minmax(140px,1fr)); gap: 9px; padding: 12px; }
+.conduct-status > div { background: #f4f8f3; padding: 9px; border-radius: 6px; min-width: 0; }
+.conduct-status small { display: block; color: var(--muted); margin-bottom: 4px; }
+.conduct-status strong, .conduct-status code, .conduct-status .competition-clock { font: 700 20px var(--mono); }
+.conduct-round { margin: 13px 0; }
+.conduct-round p { color: var(--muted); margin: 5px 0; }
+.conduct-controls { margin: 10px 0; }
+.conduct-add { display: flex; gap: 5px; align-items: center; }
+.conduct-add input { width: 72px; }
+.view-source { background: #192622; color: #eaf3ea; padding: 13px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.projector { min-height: 100vh; padding: 12px clamp(14px, 3vw, 55px) 25px; background: #172e24; color: #f7fbf6; }
+.display-top { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,2fr) minmax(0,1fr); align-items: center; gap: 10px; border-bottom: 1px solid #496255; padding-bottom: 10px; color: #c4e6d0; font-size: clamp(14px, 2vw, 24px); }
+.display-top strong { text-align: center; color: white; overflow-wrap: anywhere; }
+.display-top button { justify-self: end; background: #284b38; border-color: #567b67; color: white; }
+.display-top button:hover { color: #183825; }
+.display-stage { max-width: 76rem; margin: clamp(30px, 8vh, 100px) auto; text-align: center; }
+.display-stage h1, .projector > h1 { font-size: clamp(29px, 4.5vw, 56px); }
+.display-stage p { font-size: clamp(18px, 2.5vw, 30px); color: #dbecdf; }
+.display-stage .competition-clock, .projector-code { display: block; font: 750 clamp(39px, 12vw, 130px) var(--mono); color: #a7e4ba; }
+.projector-code { font-size: clamp(26px, 8vw, 96px); word-break: break-word; }
+.display-names { display: flex; justify-content: center; flex-wrap: wrap; list-style: none; padding: 0; gap: 10px; }
+.display-names li { background: #294d3a; border-radius: 9px; padding: 8px 13px; font-size: clamp(17px, 2.3vw, 27px); overflow-wrap: anywhere; }
+.display-stage progress { width: min(70%, 450px); accent-color: #a7e4ba; height: 15px; }
+.display-match { display: grid; grid-template-columns: minmax(0, 1fr) minmax(190px, 22%); align-items: start; gap: clamp(12px, 2vw, 28px); padding-top: 18px; }
+.display-board { width: 100%; justify-self: center; border: 4px solid #7fa891; border-radius: 12px; overflow: hidden; background: #f7faf4; }
+.display-leaders { display: grid; gap: 6px; }
+.display-leaders > div { display: grid; align-items: start; grid-template-columns: auto minmax(0,1fr) auto; gap: 8px; padding: 9px; border-radius: 7px; background: #274836; font-size: clamp(16px, 2.1vw, 26px); overflow-wrap: anywhere; }
+.display-leaders small { display: block; font-size: .66em; color: #c9dfce; }
+.leader-dot { width: 14px; height: 14px; border-radius: 50%; align-self: center; }
+.projector .live-results { color: #193628; font-size: clamp(15px, 2vw, 24px); }
+.projector .live-results h2 { font-size: 1.2em; }
+.projector:fullscreen { overflow: auto; }
+.join-key { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: clamp(8px,2.5vw,36px); }
+.join-qr { margin: 0; font-size: 15px; color: #d3efdc; }
+.join-qr img { display: block; border-radius: 9px; margin: 0 auto 6px; max-width: 100%; }
+.display-names li { font-size: clamp(16px,1.8vw,25px); }
+.display-leaders > div { font-size: clamp(15px,1.65vw,24px); }
+@media (max-width: 690px) {
+  .home-actions, .display-match { grid-template-columns: minmax(0,1fr); }
+  .live-heading { align-items: start; flex-wrap: wrap; }
+}

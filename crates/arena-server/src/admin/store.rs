@@ -23,17 +23,35 @@ pub(super) fn open(
         Connection::open_in_memory()?
     };
     db.busy_timeout(Duration::from_secs(3))?;
-    db.pragma_update(None, "foreign_keys", true)?;
+    // SQLite требует отключить внешние ключи до транзакции замены родительской таблицы.
+    db.pragma_update(None, "foreign_keys", false)?;
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let version: u32 = tx.pragma_query_value(None, "user_version", |row| row.get(0))?;
     match version {
         0 => {
             tx.execute_batch(include_str!("001.sql"))?;
-            tx.pragma_update(None, "user_version", 1)?;
         }
-        1 => {}
+        1..=3 => {}
         _ => return Err(Error::invalid("Версия базы новее версии сервера.")),
     }
+    if version < 2 {
+        tx.execute_batch(include_str!("002.sql"))?;
+        tx.pragma_update(None, "user_version", 2)?;
+    }
+    if version < 3 {
+        tx.execute_batch(include_str!("003.sql"))?;
+        if tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM pragma_foreign_key_check)",
+            [],
+            |row| row.get::<_, bool>(0),
+        )? {
+            return Err(Error::invalid(
+                "Миграция обнаружила нарушенные ссылки в базе.",
+            ));
+        }
+        tx.pragma_update(None, "user_version", 3)?;
+    }
+    tx.execute("UPDATE live_events SET phase='results', interrupted=1, deadline_ms=NULL WHERE phase='match'", [])?;
     if let Some(password) = initial_password
         && password_hash(&tx)?.is_none()
     {
@@ -51,6 +69,7 @@ pub(super) fn open(
         )?;
     }
     tx.commit()?;
+    db.pragma_update(None, "foreign_keys", true)?;
     Ok(Mutex::new(db))
 }
 
@@ -247,11 +266,11 @@ pub(super) fn save_competition(
     let title = data.title.trim();
     if !(1..=80).contains(&title.chars().count())
         || data.description.chars().count() > 3000
-        || !(1..=8).contains(&data.players)
+        || !(1..=arena_core::config::MAX_SNAKES).contains(&data.players)
         || data.rounds.len() > 20
     {
         return Err(Error::invalid(
-            "Проверь название (до 80 символов), описание (до 3000), число участников (1–8) и число раундов (до 20).",
+            "Проверь название (до 80 символов), описание (до 3000), число участников (1–30) и число раундов (до 20).",
         ));
     }
     if data.ready && data.rounds.is_empty() {
@@ -265,6 +284,15 @@ pub(super) fn save_competition(
         if get_competition(&tx, id)?.status == "archived" {
             return Err(Error::conflict(
                 "Архивное соревнование можно только скопировать.",
+            ));
+        }
+        if tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM live_events WHERE competition_id=?1)",
+            [id],
+            |row| row.get::<_, bool>(0),
+        )? {
+            return Err(Error::conflict(
+                "Соревнование открыто. Его раунды и настройки зафиксированы.",
             ));
         }
         tx.execute(
@@ -318,6 +346,13 @@ pub(super) fn duplicate(db: &mut Connection, id: i64) -> Result<Competition> {
 }
 
 pub(super) fn archive(db: &Connection, id: i64) -> Result<Competition> {
+    if db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM live_events WHERE competition_id=?1 AND phase<>'finished')",
+        [id],
+        |row| row.get::<_, bool>(0),
+    )? {
+        return Err(Error::conflict("Сначала заверши открытое соревнование."));
+    }
     if db.execute(
         "UPDATE competitions SET status='archived' WHERE id=?1",
         [id],
@@ -326,4 +361,95 @@ pub(super) fn archive(db: &Connection, id: i64) -> Result<Competition> {
         return Err(Error::missing("Соревнование не найдено."));
     }
     get_competition(db, id)
+}
+
+pub(super) fn create_demo(db: &mut Connection) -> Result<Competition> {
+    let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let id = insert_competition(
+        &tx,
+        "Демо · Школьный кубок",
+        "Три раунда с постепенным усложнением.",
+        4,
+        "ready",
+    )?;
+    for (ordinal, level) in super::levels::demo_levels().into_iter().enumerate() {
+        level.config().map_err(Error::invalid)?;
+        let json = serde_json::to_string(&level)?;
+        tx.execute("INSERT INTO levels(definition) VALUES(?1)", [&json])?;
+        tx.execute(
+            "INSERT INTO rounds VALUES(?1,?2,?3,?4,?5)",
+            params![
+                id,
+                ordinal as i64,
+                tx.last_insert_rowid(),
+                level.writing_seconds,
+                json
+            ],
+        )?;
+    }
+    tx.commit()?;
+    get_competition(db, id)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn migration_from_v2_keeps_frozen_programs_and_results() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("old.sqlite3");
+        let db = Connection::open(&path).unwrap();
+        db.execute_batch(include_str!("001.sql")).unwrap();
+        db.execute_batch(include_str!("002.sql")).unwrap();
+        db.execute_batch(
+            "
+            PRAGMA user_version=2;
+            INSERT INTO levels VALUES(1,'{}');
+            INSERT INTO competitions VALUES(42,'OLD','Старый кубок','',4,'ready');
+            INSERT INTO rounds VALUES(42,0,1,60,'{}');
+            INSERT INTO live_events (competition_id,phase,ordinal) VALUES(42,'finished',0);
+            INSERT INTO contestants VALUES(9,42,'Псевдоним','псевдоним','test-token',0);
+            INSERT INTO frozen_programs VALUES(42,0,9,3,'вправо','eligible',NULL);
+            INSERT INTO round_results VALUES(42,0,9,1,20,2,2,4,'Завершён',0,1);
+        ",
+        )
+        .unwrap();
+        let definition = serde_json::to_string(&super::super::levels::templates()[0]).unwrap();
+        db.execute("UPDATE levels SET definition=?1", [&definition])
+            .unwrap();
+        db.execute("UPDATE rounds SET level_snapshot=?1", [&definition])
+            .unwrap();
+        drop(db);
+        let migrated = open(Some(&path), None).unwrap().into_inner().unwrap();
+        assert_eq!(
+            migrated
+                .query_row(
+                    "SELECT score FROM round_results WHERE competition_id=42",
+                    [],
+                    |row| row.get::<_, u32>(0)
+                )
+                .unwrap(),
+            20
+        );
+        assert_eq!(
+            migrated
+                .query_row(
+                    "SELECT source FROM frozen_programs WHERE contestant_id=9",
+                    [],
+                    |row| row.get::<_, String>(0)
+                )
+                .unwrap(),
+            "вправо"
+        );
+        archive(&migrated, 42).unwrap();
+        assert_eq!(
+            migrated
+                .query_row("SELECT COUNT(*) FROM round_results", [], |row| row
+                    .get::<_, u32>(0))
+                .unwrap(),
+            1
+        );
+        assert!(insert_competition(&migrated, "Новый кубок", "", 30, "draft").unwrap() > 42);
+    }
 }

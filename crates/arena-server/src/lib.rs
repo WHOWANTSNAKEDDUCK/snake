@@ -108,7 +108,8 @@ pub fn router_with_admin(state: Arc<ServerState>, admin: Arc<AdminStore>) -> Rou
             "/api/training",
             training::router(training::Sessions::default()),
         )
-        .nest("/api/admin", admin::router(admin))
+        .nest("/api/admin", admin::router(admin.clone()))
+        .nest("/api/contest", admin::live::router(admin))
 }
 
 async fn upgrade(

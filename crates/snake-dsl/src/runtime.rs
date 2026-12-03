@@ -1,8 +1,8 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 use arena_core::{
     ActionError, Arena, ArenaError, BotAction, BotObservation, CellState, Direction, MatchState,
-    SnakeId, StepReport,
+    Position, SnakeId, SnakeSnapshot, SnakeStatus, StepReport,
 };
 
 use crate::{
@@ -68,6 +68,16 @@ impl Interpreter {
 
     /// Принимает решение по одному наблюдению и останавливается после команды движения.
     pub fn decide(&mut self, observation: &BotObservation) -> Result<Direction, Diagnostic> {
+        self.decide_from(&observation.own_snake, |position| {
+            observation.cell_at(position)
+        })
+    }
+
+    fn decide_from(
+        &mut self,
+        snake: &SnakeSnapshot,
+        cell_at: impl Fn(Position) -> CellState,
+    ) -> Result<Direction, Diagnostic> {
         match &self.state {
             ExecutionState::Failed(error) => return Err(error.clone()),
             ExecutionState::Finished => return Err(self.ended()),
@@ -95,19 +105,15 @@ impl Interpreter {
                         Direction::Left => 3,
                     };
                     let observed = *neighbors[index].get_or_insert_with(|| {
-                        observation
-                            .own_snake
+                        snake
                             .head
                             .stepped(direction)
-                            .map_or(CellState::OutOfBounds, |position| {
-                                observation.cell_at(position)
-                            })
+                            .map_or(CellState::OutOfBounds, &cell_at)
                     });
                     self.conditions.push(match cell {
                         Cell::Free => {
                             matches!(observed, CellState::Empty | CellState::Food)
-                                && (observation.own_snake.length <= 1
-                                    || direction != observation.own_snake.direction.opposite())
+                                && (snake.length <= 1 || direction != snake.direction.opposite())
                         }
                         Cell::Wall => observed == CellState::OutOfBounds,
                         Cell::Obstacle => observed == CellState::Obstacle,
@@ -206,14 +212,50 @@ pub fn step_arena(
         MatchState::Finished => return Err(ArenaError::MatchFinished),
         MatchState::Running | MatchState::Paused => {}
     }
-    let mut ids: Vec<_> = arena.snakes().iter().map(arena_core::Snake::id).collect();
-    ids.sort_unstable();
+    // Один индекс клеток для всего тика, без копирования соперников для каждого бота.
+    let snapshot = arena.snapshot();
+    let mut snakes: Vec<_> = snapshot
+        .snakes
+        .iter()
+        .filter(|snake| snake.status == SnakeStatus::Alive)
+        .collect();
+    snakes.sort_unstable_by_key(|snake| snake.id);
+    let mut cells = HashMap::new();
+    for snake in &snakes {
+        for &position in &snake.segments {
+            let cell = if position == snake.head {
+                CellState::OtherSnakeHead(snake.id)
+            } else {
+                CellState::OtherSnakeBody(snake.id)
+            };
+            cells.insert(position, cell);
+        }
+    }
+    cells.extend(
+        snapshot
+            .food
+            .iter()
+            .map(|food| (food.position, CellState::Food)),
+    );
+    cells.extend(
+        snapshot
+            .obstacles
+            .iter()
+            .map(|&position| (position, CellState::Obstacle)),
+    );
+    let cell_at = |position: Position| {
+        if (0..i32::from(snapshot.board_width)).contains(&position.x)
+            && (0..i32::from(snapshot.board_height)).contains(&position.y)
+        {
+            cells.get(&position).copied().unwrap_or(CellState::Empty)
+        } else {
+            CellState::OutOfBounds
+        }
+    };
     let mut actions = Vec::new();
     let mut failures = BTreeMap::new();
-    for id in ids {
-        let Some(observation) = arena.observe(id) else {
-            continue;
-        };
+    for snake in snakes {
+        let id = snake.id;
         let decision = interpreters.get_mut(&id).map_or_else(
             || {
                 Err(Diagnostic::new(
@@ -222,7 +264,7 @@ pub fn step_arena(
                     "У змейки нет программы.",
                 ))
             },
-            |interpreter| interpreter.decide(&observation),
+            |interpreter| interpreter.decide_from(snake, cell_at),
         );
         match decision {
             Ok(direction) => actions.push(BotAction {

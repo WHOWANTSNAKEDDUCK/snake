@@ -16,12 +16,37 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .unwrap_or_else(|| ".arena-data/arena.sqlite3".into());
     let password = std::env::var("ARENA_ADMIN_PASSWORD").ok();
     let secure = std::env::var("ARENA_ADMIN_SECURE_COOKIE").as_deref() == Ok("1");
-    let admin = Arc::new(arena_server::AdminStore::open(
-        Some(&db),
-        password.as_deref(),
-        secure,
-    )?);
+    let public = std::env::var("ARENA_PUBLIC_URL").ok();
+    let admin = Arc::new(
+        arena_server::AdminStore::open(Some(&db), password.as_deref(), secure)?
+            .with_public_origin(public.as_deref())?,
+    );
     tokio::spawn(arena_server::cleanup_task(state.clone()));
-    axum::serve(listener, arena_server::router_with_admin(state, admin)).await?;
+    tokio::spawn(admin.clone().run_contests());
+    let mut app = arena_server::router_with_admin(state, admin);
+    let web = std::path::PathBuf::from("web/dist");
+    if web.join("index.html").is_file() {
+        use axum::routing::get_service;
+        use tower_http::services::{ServeDir, ServeFile};
+        let page = get_service(ServeFile::new(web.join("index.html")));
+        app = app.nest_service("/assets", ServeDir::new(web.join("assets")));
+        for path in [
+            "/",
+            "/training",
+            "/join",
+            "/join/{id}",
+            "/display/{id}",
+            "/admin",
+            "/admin/live/{id}",
+        ] {
+            app = app.route(path, page.clone());
+        }
+    } else {
+        println!("web/dist отсутствует. Собери клиент командой npm run build --prefix web.");
+    }
+    if let Some(url) = public {
+        println!("Адрес для школьников: {url}");
+    }
+    axum::serve(listener, app).await?;
     Ok(())
 }

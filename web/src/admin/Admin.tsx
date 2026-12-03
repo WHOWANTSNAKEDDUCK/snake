@@ -2,16 +2,20 @@ import { useEffect, useRef, useState } from "react";
 import { BookOpen, Flag, LayoutDashboard, LogOut, Map, Plus, Sprout } from "lucide-react";
 import { RequestError } from "../api";
 import { CompetitionForm } from "./CompetitionForm";
+import { Conduct } from "../live/Conduct";
+import { History } from "./History";
+import { History as HistoryIcon } from "lucide-react";
 import { LevelForm } from "./LevelForm";
 import { adminRequest, blankLevel, difficulties, statusLabels, type Competition, type Draft, type SavedLevel } from "./model";
 import "./admin.css";
 
-type Page = "overview" | "competitions" | "constructor" | "library";
+type Page = "overview" | "competitions" | "constructor" | "library" | "history";
 const navigation = [
   { page: "overview", label: "Обзор", Icon: LayoutDashboard },
   { page: "competitions", label: "Соревнования", Icon: Flag },
   { page: "constructor", label: "Конструктор уровней", Icon: Map },
   { page: "library", label: "Библиотека уровней", Icon: BookOpen },
+  { page: "history", label: "История", Icon: HistoryIcon },
 ] as const;
 
 export default function Admin() {
@@ -47,13 +51,17 @@ export default function Admin() {
         {error && <p role="alert" className="admin-alert">{error}</p>}
         <button className="admin-primary" disabled={busy || authorized === undefined}>Войти</button>
       </form>
-      <a href="/">Открыть тренировку</a>
+      <a href="/training">Открыть тренировку</a>
     </div>
   </main>;
 }
 
 function Dashboard({ onLogout }: { onLogout: () => void }) {
-  const [page, setPage] = useState<Page>("overview");
+  const [conduct, setConduct] = useState<number | null>(() => {
+    const match = location.pathname.match(/^\/admin\/live\/(\d+)$/);
+    return match ? Number(match[1]) : null;
+  });
+  const [page, setPage] = useState<Page>(conduct ? "competitions" : "overview");
   const [levels, setLevels] = useState<SavedLevel[]>([]);
   const [templates, setTemplates] = useState<Draft[]>([]);
   const [competitions, setCompetitions] = useState<Competition[]>([]);
@@ -78,6 +86,7 @@ function Dashboard({ onLogout }: { onLogout: () => void }) {
   }, [retry]);
 
   function navigate(next: Page) {
+    if (conduct !== null) { history.replaceState(null, "", "/admin"); setConduct(null); }
     setPage(next); setError(""); setNotice("");
     if (next === "competitions") setCompetitionForm(undefined);
   }
@@ -110,7 +119,7 @@ function Dashboard({ onLogout }: { onLogout: () => void }) {
         {navigation.map(({ page: target, label, Icon }) => <button key={target} className={page === target ? "is-current" : ""}
           aria-current={page === target ? "page" : undefined} onClick={() => navigate(target)}><Icon size={17} />{label}</button>)}
       </nav>
-      <div className="sidebar-end"><a href="/">Открыть тренировку</a>
+      <div className="sidebar-end"><a href="/training">Открыть тренировку</a>
         <button disabled={busy} onClick={() => void perform(async () => { await adminRequest("/session", "DELETE"); onLogout(); })}><LogOut size={16} /> Выход</button></div>
     </aside>
     <main className="admin-main">
@@ -126,6 +135,7 @@ function Dashboard({ onLogout }: { onLogout: () => void }) {
           </div>
         </>}
         {page === "constructor" && <LevelForm key={form.key} initial={form.draft} id={form.id} onSaved={upsert} />}
+        {page === "history" && <History onChange={() => { void adminRequest<Competition[]>("/competitions").then(setCompetitions).catch(error=>setError(error.message)); }} />}
         {page === "library" && <>
           <div className="section-lead"><div><h1>Библиотека уровней</h1><p>Сохранённые карты и готовые шаблоны для копирования.</p></div>
             <button className="admin-primary" onClick={() => openLevel()}><Plus size={17} /> Создать уровень</button></div>
@@ -148,11 +158,18 @@ function Dashboard({ onLogout }: { onLogout: () => void }) {
             </div>)}
           </section>
         </>}
-        {page === "competitions" && (competitionForm
+        {page === "competitions" && (conduct !== null
+          ? <Conduct id={conduct} close={() => navigate("competitions")} />
+          : competitionForm
           ? <CompetitionForm levels={levels} original={competitionForm.original} saved={saveCompetition} cancel={() => setCompetitionForm(undefined)} />
           : <>
             <div className="section-lead"><div><h1>Соревнования</h1><p>Уровни, порядок раундов и время на решение.</p></div>
-              <button className="admin-primary" onClick={() => { setNotice(""); setCompetitionForm({}); }}><Plus size={17} /> Создать соревнование</button></div>
+              <div className="action-row"><button disabled={busy} onClick={() => void perform(async () => {
+                const demo=await adminRequest<Competition>("/competitions/demo","POST");
+                saveCompetition(demo);setLevels(await adminRequest<SavedLevel[]>("/levels"));
+                setNotice("Демонстрационное соревнование из трёх уровней готово.");
+              })}>Создать демо из трёх раундов</button>
+              <button className="admin-primary" onClick={() => { setNotice(""); setCompetitionForm({}); }}><Plus size={17} /> Создать соревнование</button></div></div>
             <section className="panel resource-list">
               <div className="panel-heading resource-head"><h2>Название</h2><span>Код и статус</span><span>Действия</span></div>
               {!competitions.length && <p className="empty-text">Соревнований пока нет. Создай первое и добавь уровень из библиотеки.</p>}
@@ -160,6 +177,7 @@ function Dashboard({ onLogout }: { onLogout: () => void }) {
                 <div><strong>{event.title}</strong><small>Раундов: {event.rounds.length} · участников: {event.players}</small></div>
                 <div className="event-status"><code>{event.code}</code><span className={"pill " + (event.status === "ready" ? "active" : "")}>{statusLabels[event.status]}</span></div>
                 <div className="action-row">
+                  <button onClick={() => { history.replaceState(null, "", "/admin/live/" + event.id); setConduct(event.id); }}>Проведение</button>
                   {event.status !== "archived" && <button onClick={() => setCompetitionForm({ original: event })}>Редактировать</button>}
                   <button disabled={busy} onClick={() => void perform(async () => saveCompetition(await adminRequest<Competition>(`/competitions/${event.id}/duplicate`, "POST")))}>Дублировать</button>
                   {event.status !== "archived" && <button disabled={busy} onClick={() => {

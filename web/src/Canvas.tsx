@@ -1,13 +1,20 @@
 import { useLayoutEffect, useRef } from "react";
 import type { Board, Point, Session } from "./api";
 
-type Props = { board: Board; goal: Point | null; duration: number; effect: Session["effect"]; runId: string };
+type Props = { board: Board; goal: Point | null; duration: number; effect: Session["effect"]; runId: string; projector?: boolean };
 const directions = { up: [0, -1], right: [1, 0], down: [0, 1], left: [-1, 0] };
-const palette = [["#25935b", "#166744"], ["#5271c8", "#355098"], ["#ad649d", "#82396f"], ["#b08037", "#795520"]];
+const palette = [["#25935b", "#166744"], ["#5271c8", "#355098"], ["#ad649d", "#82396f"], ["#b08037", "#795520"], ["#c95759", "#923738"], ["#248c98", "#19647a"], ["#7959aa", "#542e85"], ["#597131", "#394d1d"]];
+function snakePalette(index: number) {
+  if (index < palette.length) return palette[index];
+  const hue = (index * 137.508) % 360;
+  return [`hsl(${hue} 66% ${index % 2 ? 40 : 47}%)`, `hsl(${hue} 64% 32%)`];
+}
+export const colorForSnake = (index: number) => snakePalette(index)[0];
 
-export function ArenaCanvas({ board, goal, duration, effect, runId }: Props) {
+export function ArenaCanvas({ board, goal, duration, effect, runId, projector = false }: Props) {
   const ref = useRef<HTMLCanvasElement>(null);
   const previous = useRef<{ board: Board; runId: string } | null>(null);
+  const fallen = useRef(new Map<number, number>());
 
   useLayoutEffect(() => {
     const canvas = ref.current!;
@@ -16,9 +23,14 @@ export function ArenaCanvas({ board, goal, duration, effect, runId }: Props) {
     const ctx = context;
     const last = previous.current;
     previous.current = { board, runId };
-    const animate = last?.runId === runId && last.board.tick + 1 === board.tick
+    const sameRun=last?.runId===runId;
+    const animate = sameRun && board.tick > last.board.tick && board.tick - last.board.tick <= 3
       && !matchMedia("(prefers-reduced-motion: reduce)").matches;
     const began = performance.now();
+    if (!sameRun) fallen.current.clear();
+    if (projector) for (const snake of board.snakes) {
+      if (!snake.alive && !fallen.current.has(snake.id)) fallen.current.set(snake.id, began);
+    }
     let frame = 0;
     const render = (now: number) => {
       const { width } = canvas.getBoundingClientRect();
@@ -30,6 +42,7 @@ export function ArenaCanvas({ board, goal, duration, effect, runId }: Props) {
       const unit = w / board.width;
       const progress = animate ? Math.min(1, (now - began) / Math.max(1, duration)) : 1;
       const ease = 1 - (1 - progress) ** 2;
+      let fading = false;
       ctx.setTransform(unit, 0, 0, unit, 0, 0);
       ctx.clearRect(0, 0, board.width, board.height);
       for (let y = 0; y < board.height; y++) {
@@ -71,6 +84,11 @@ export function ArenaCanvas({ board, goal, duration, effect, runId }: Props) {
         ctx.fill();
       }
       for (const [index, snake] of board.snakes.entries()) {
+        const death = fallen.current.get(snake.id);
+        const opacity = death === undefined ? 1 : animate ? Math.max(0, 1 - (now - death) / 420) : 0;
+        if (opacity === 0) continue;
+        if (opacity < 1) fading = true;
+        ctx.globalAlpha=opacity;
         const old = animate ? last?.board.snakes[index]?.segments : undefined;
         const points = snake.segments.map((point, i) => {
           const from = old?.[i] ?? old?.at(-1) ?? point;
@@ -81,7 +99,7 @@ export function ArenaCanvas({ board, goal, duration, effect, runId }: Props) {
         const [dx, dy] = directions[snake.direction];
         ctx.lineJoin = "round";
         ctx.lineCap = "round";
-        const [bodyColor, headColor] = palette[index % palette.length];
+        const [bodyColor, headColor] = snakePalette(snake.id - 1);
         ctx.strokeStyle = snake.alive ? bodyColor : "#849288";
         ctx.lineWidth = .53;
         ctx.beginPath();
@@ -95,24 +113,32 @@ export function ArenaCanvas({ board, goal, duration, effect, runId }: Props) {
           dot(ctx, x, y, .069, "#f7fff1");
           dot(ctx, x + dx * .018, y + dy * .018, .031, "#123725");
         }
-        if (animate && effect && progress < 1) {
+        if (projector && board.snakes.length > 8) {
+          ctx.fillStyle="#132a20";ctx.font="bold .26px Segoe UI";ctx.textAlign="center";ctx.textBaseline="bottom";
+          ctx.strokeStyle="#f7faf3";ctx.lineWidth=.07;ctx.strokeText(String(snake.id),head.x,head.y-.35);
+          ctx.fillText(String(snake.id),head.x,head.y-.35);
+        }
+        const reaction = effect ?? (last?.board.snakes[index]?.alive && !snake.alive ? "collision"
+          : (last?.board.snakes[index]?.food_eaten ?? snake.food_eaten) < snake.food_eaten ? "food" : null);
+        if (animate && reaction && progress < 1) {
           ctx.globalAlpha = 1 - progress;
-          ctx.strokeStyle = effect === "food" ? "#3aab66" : "#d9625a";
+          ctx.strokeStyle = reaction === "food" ? "#3aab66" : "#d9625a";
           ctx.lineWidth = .07;
           ctx.beginPath();
           ctx.arc(head.x, head.y, .35 + progress * .65, 0, Math.PI * 2);
           ctx.stroke();
           ctx.globalAlpha = 1;
         }
+        ctx.globalAlpha=1;
       }
-      if (progress < 1) frame = requestAnimationFrame(render);
+      if (progress < 1 || fading) frame = requestAnimationFrame(render);
     };
     const redraw = () => { cancelAnimationFrame(frame); frame = requestAnimationFrame(render); };
     const resize = new ResizeObserver(redraw);
     resize.observe(canvas);
     redraw();
     return () => { resize.disconnect(); cancelAnimationFrame(frame); };
-  }, [board, goal, runId, effect, duration]);
+  }, [board, goal, runId, effect, duration, projector]);
 
   return <canvas ref={ref} style={{ aspectRatio: board.width + " / " + board.height }} role="img"
     aria-label={`Игровое поле ${board.width} на ${board.height}, шаг ${board.tick}`} />;

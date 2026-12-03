@@ -1,5 +1,5 @@
 use std::{
-    collections::{BTreeMap, BTreeSet, HashSet, VecDeque},
+    collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque},
     fmt,
     time::Duration,
 };
@@ -700,11 +700,21 @@ impl Arena {
         active_ids: &[SnakeId],
         planned: &mut BTreeMap<SnakeId, PlannedMove>,
     ) {
+        let moving_bodies: HashMap<_, _> = active_ids
+            .iter()
+            .filter_map(|id| self.snake_by_id(*id))
+            .flat_map(|snake| {
+                let occupied = snake.segments.len() - usize::from(!planned[&snake.id].grows);
+                snake
+                    .segments
+                    .iter()
+                    .take(occupied)
+                    .skip(1)
+                    .map(|&position| (position, snake.id))
+            })
+            .collect();
         for id in active_ids {
             let target = planned[id].target;
-            let Some(snake) = self.snake_by_id(*id) else {
-                continue;
-            };
             if !self.board.contains(target) {
                 planned.get_mut(id).expect("plan exists").death =
                     Some(DeathReason::Wall { position: target });
@@ -715,43 +725,16 @@ impl Arena {
                     Some(DeathReason::Obstacle { position: target });
                 continue;
             }
-            let movement = &planned[id];
-            let own_hit = snake
-                .segments
-                .iter()
-                .enumerate()
-                .skip(1)
-                .any(|(index, position)| {
-                    *position == target && (movement.grows || index + 1 != snake.segments.len())
-                });
-            if own_hit {
-                planned.get_mut(id).expect("plan exists").death =
-                    Some(DeathReason::OwnBody { position: target });
-                continue;
-            }
-            for other_id in active_ids.iter().copied().filter(|other| other != id) {
-                let Some(other) = self.snake_by_id(other_id) else {
-                    continue;
+            if let Some(&owner) = moving_bodies.get(&target) {
+                let death = if owner == *id {
+                    DeathReason::OwnBody { position: target }
+                } else {
+                    DeathReason::SnakeBody {
+                        position: target,
+                        owner,
+                    }
                 };
-                let other_grows = planned[&other_id].grows;
-                let body_hit =
-                    other
-                        .segments
-                        .iter()
-                        .enumerate()
-                        .skip(1)
-                        .any(|(index, position)| {
-                            *position == target
-                                && (other_grows || index + 1 != other.segments.len())
-                        });
-                if body_hit {
-                    planned.get_mut(id).expect("plan exists").death =
-                        Some(DeathReason::SnakeBody {
-                            position: target,
-                            owner: other_id,
-                        });
-                    break;
-                }
+                planned.get_mut(id).expect("plan exists").death = Some(death);
             }
         }
     }

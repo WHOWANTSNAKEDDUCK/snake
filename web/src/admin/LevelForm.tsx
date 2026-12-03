@@ -3,7 +3,7 @@ import { FlaskConical, Save } from "lucide-react";
 import type { LevelDetail } from "../api";
 import { Workspace } from "../Training";
 import { MapEditor } from "./MapEditor";
-import { adminRequest, difficulties, mapIssue, previewClient, previewDetail, type Draft, type SavedLevel } from "./model";
+import { adminRequest, difficulties, mapIssue, previewClient, previewDetail, MAX_PLAYERS, type Draft, type SavedLevel } from "./model";
 
 type Numeric = "writing_seconds" | "players" | "length" | "max_steps" | "ticks_per_second" | "seed" | "food_target";
 
@@ -85,9 +85,9 @@ export function LevelForm({ initial, id, onSaved }: { initial: Draft; id?: numbe
         <section className="panel"><div className="panel-heading"><h2>Правила арены</h2></div>
           <div className="admin-fields">
             <div className="form-grid">
-              {number("Участники", "players", 1, 8)}{number("Длина змейки", "length", 1, 12)}
+              {number("Участники", "players", 1, MAX_PLAYERS)}{number("Длина змейки", "length", 1, 12)}
               {number("Лимит шагов", "max_steps", 1, 5000)}{number("Шагов в секунду", "ticks_per_second", 1, 20)}
-              {number("Seed", "seed", 0, 4294967295)}
+              {number("Зерно карты (seed)", "seed", 0, 4294967295)}
               <label>Завершение<select value={draft.objective.kind} onChange={event => {
                 change({ objective: event.target.value === "reach" ? { kind: "reach", cell: null }
                   : event.target.value === "food" ? { kind: "food", count: 1 } : { kind: "score" } });

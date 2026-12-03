@@ -1,10 +1,18 @@
 import { createRoot } from "react-dom/client";
 import { lazy, Suspense } from "react";
 import { Training } from "./Training";
+import { Display, Home, Participant } from "./live/Pages";
 import "./style.css";
 
 const Admin = lazy(() => import("./admin/Admin"));
-const admin = location.pathname === "/admin" || location.pathname.startsWith("/admin/");
+const path = location.pathname.replace(/\/$/, "") || "/";
+const admin = path === "/admin" || path.startsWith("/admin/");
+const display = path.match(/^\/display\/(\d+)$/);
+const participant = path.match(/^\/join\/(\d+)$/);
+const joinCode = path.match(/^\/join\/([a-f0-9]{10})$/i);
 createRoot(document.getElementById("root")!).render(admin
   ? <Suspense fallback={<p role="status">Загружаем панель…</p>}><Admin /></Suspense>
-  : <Training />);
+  : path === "/training" ? <Training />
+    : display ? <Display id={display[1]} />
+      : participant && !joinCode ? <Participant id={participant[1]} />
+        : <Home join={path === "/join" || Boolean(joinCode)} initialCode={joinCode?.[1].toUpperCase()} />);

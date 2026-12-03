@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { ArrowDown, ArrowUp, Plus, Save, Trash2 } from "lucide-react";
-import { adminRequest, type Competition, type CompetitionDraft, type Round, type SavedLevel } from "./model";
+import { adminRequest, MAX_PLAYERS, type Competition, type CompetitionDraft, type Round, type SavedLevel } from "./model";
 
 export function CompetitionForm({ levels, original, saved, cancel }: {
   levels: SavedLevel[]; original?: Competition; saved: (value: Competition) => void; cancel: () => void;
@@ -40,7 +40,7 @@ export function CompetitionForm({ levels, original, saved, cancel }: {
         <div className="admin-fields">
           <label>Название соревнования<input required maxLength={80} value={draft.title} onChange={event => change({ title: event.target.value })} /></label>
           <label>Описание<textarea rows={4} maxLength={3000} value={draft.description} onChange={event => change({ description: event.target.value })} /></label>
-          <label>Лимит участников<input type="number" required min={1} max={8} value={Number.isNaN(draft.players) ? "" : draft.players}
+          <label>Лимит участников<input type="number" required min={1} max={MAX_PLAYERS} value={Number.isNaN(draft.players) ? "" : draft.players}
             onChange={event => change({ players: event.target.valueAsNumber })} /></label>
           <label className="check-label"><input type="checkbox" checked={draft.ready} onChange={event => change({ ready: event.target.checked })} />Отметить как готовое</label>
         </div>

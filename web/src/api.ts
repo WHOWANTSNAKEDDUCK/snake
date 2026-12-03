@@ -20,7 +20,7 @@ export class RequestError extends Error {
   constructor(message: string, readonly status: number, readonly diagnostic?: Diagnostic) { super(message); }
 }
 
-export async function requestJson<T>(path: string, method = "GET", payload?: unknown, admin = false): Promise<T> {
+export async function requestJson<T>(path: string, method = "GET", payload?: unknown, admin = false, participant = false): Promise<T> {
   let response: Response;
   try {
     response = await fetch(path, {
@@ -28,6 +28,7 @@ export async function requestJson<T>(path: string, method = "GET", payload?: unk
       headers: {
         ...(payload === undefined ? {} : { "Content-Type": "application/json" }),
         ...(admin ? { "x-arena-admin": "1" } : {}),
+        ...(participant ? { "x-arena-participant": "1" } : {}),
       },
       body: payload === undefined ? undefined : JSON.stringify(payload),
       signal: AbortSignal.timeout(8000),
