@@ -1,0 +1,407 @@
+use std::{path::Path, sync::Arc};
+
+use arena_server::{AdminStore, ServerState, router_with_admin};
+use axum::{
+    Router,
+    body::{Body, to_bytes},
+    http::{Request, StatusCode, header},
+};
+use serde_json::{Value, json};
+use tower::ServiceExt;
+
+const PASSWORD: &str = "тестовый пароль для изолированной базы";
+
+fn app(path: Option<&Path>, password: Option<&str>) -> Router {
+    router_with_admin(
+        Arc::new(ServerState::default()),
+        Arc::new(AdminStore::open(path, password, false).unwrap()),
+    )
+}
+
+async fn request(
+    app: &Router,
+    method: &str,
+    path: &str,
+    token: &str,
+    body: Value,
+) -> (StatusCode, Value, Option<String>) {
+    let response = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method(method)
+                .uri(path)
+                .header(header::COOKIE, token)
+                .header("x-arena-admin", "1")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(body.to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let status = response.status();
+    let cookie = response
+        .headers()
+        .get(header::SET_COOKIE)
+        .map(|value| value.to_str().unwrap().to_owned());
+    let bytes = to_bytes(response.into_body(), 256 * 1024).await.unwrap();
+    (
+        status,
+        if bytes.is_empty() {
+            Value::Null
+        } else {
+            serde_json::from_slice(&bytes).unwrap()
+        },
+        cookie,
+    )
+}
+
+async fn login(app: &Router) -> String {
+    let (status, _, cookie) = request(
+        app,
+        "POST",
+        "/api/admin/login",
+        "",
+        json!({"password":PASSWORD}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let cookie = cookie.unwrap();
+    assert!(cookie.contains("HttpOnly"));
+    assert!(cookie.contains("SameSite=Strict"));
+    cookie.split(';').next().unwrap().to_owned()
+}
+
+async fn templates(app: &Router, token: &str) -> Vec<Value> {
+    let (status, list, _) = request(app, "GET", "/api/admin/templates", token, Value::Null).await;
+    assert_eq!(status, StatusCode::OK);
+    list.as_array().unwrap().clone()
+}
+
+#[tokio::test]
+async fn participant_has_no_admin_rights_and_logout_revokes_server_session() {
+    let app = app(None, Some(PASSWORD));
+    let (_, participant, _) = request(
+        &app,
+        "POST",
+        "/api/training/levels/first/sessions",
+        "",
+        json!({"source":"вправо"}),
+    )
+    .await;
+    let participant_cookie = format!(
+        "arena_admin_session={}",
+        participant["id"].as_str().unwrap()
+    );
+    for (method, path) in [
+        ("GET", "/api/admin/levels"),
+        ("POST", "/api/admin/levels"),
+        ("POST", "/api/admin/competitions"),
+        ("POST", "/api/admin/preview"),
+        ("POST", "/api/admin/preview/sessions/a/step"),
+    ] {
+        assert_eq!(
+            request(&app, method, path, &participant_cookie, Value::Null)
+                .await
+                .0,
+            StatusCode::UNAUTHORIZED
+        );
+    }
+    assert_eq!(
+        request(
+            &app,
+            "POST",
+            "/api/admin/login",
+            "",
+            json!({"password":"неверный пароль"})
+        )
+        .await
+        .0,
+        StatusCode::UNAUTHORIZED
+    );
+    let token = login(&app).await;
+    let no_write_header = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("DELETE")
+                .uri("/api/admin/session")
+                .header(header::COOKIE, &token)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(no_write_header.status(), StatusCode::FORBIDDEN);
+    assert_eq!(
+        request(&app, "DELETE", "/api/admin/session", &token, Value::Null)
+            .await
+            .0,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(
+        request(&app, "GET", "/api/admin/levels", &token, Value::Null)
+            .await
+            .0,
+        StatusCode::UNAUTHORIZED
+    );
+}
+
+#[tokio::test]
+async fn maps_rounds_and_credentials_restore_after_reopening_the_database() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("arena.sqlite3");
+    let first_app = app(Some(&path), Some(PASSWORD));
+    let token = login(&first_app).await;
+    let data = templates(&first_app, &token).await;
+    let mut invalid = data[0].clone();
+    invalid["obstacles"] = json!([{"x":0,"y":2}]);
+    let (status, invalid, _) =
+        request(&first_app, "POST", "/api/admin/levels", &token, invalid).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(invalid["message"].as_str().unwrap().contains("перекрывает"));
+    let mut unreachable = data[0].clone();
+    unreachable["obstacles"] = json!((0..7).map(|y| json!({"x":3,"y":y})).collect::<Vec<_>>());
+    assert_eq!(
+        request(&first_app, "POST", "/api/admin/levels", &token, unreachable)
+            .await
+            .0,
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
+    let (status, level, _) = request(
+        &first_app,
+        "POST",
+        "/api/admin/levels",
+        &token,
+        data[1].clone(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let id = level["id"].as_i64().unwrap();
+    let (_, second, _) = request(
+        &first_app,
+        "POST",
+        "/api/admin/levels",
+        &token,
+        data[2].clone(),
+    )
+    .await;
+    let competition = json!({
+        "title":"Школьный турнир","description":"Два раунда","ready":true,"players":1,
+        "rounds":[{"level_id":second["id"],"writing_seconds":150},{"level_id":id,"writing_seconds":60}]
+    });
+    let (status, saved, _) = request(
+        &first_app,
+        "POST",
+        "/api/admin/competitions",
+        &token,
+        competition.clone(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let cid = saved["id"].as_i64().unwrap();
+    let mut update = competition.clone();
+    update["players"] = 2.into();
+    assert_eq!(
+        request(
+            &first_app,
+            "PUT",
+            &format!("/api/admin/competitions/{cid}"),
+            &token,
+            update
+        )
+        .await
+        .0,
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
+    let mut renamed = data[1].clone();
+    renamed["title"] = "Новая дорога".into();
+    assert_eq!(
+        request(
+            &first_app,
+            "PUT",
+            &format!("/api/admin/levels/{id}"),
+            &token,
+            renamed
+        )
+        .await
+        .0,
+        StatusCode::OK
+    );
+    assert_eq!(
+        request(
+            &first_app,
+            "DELETE",
+            &format!("/api/admin/levels/{id}"),
+            &token,
+            Value::Null
+        )
+        .await
+        .0,
+        StatusCode::CONFLICT
+    );
+    drop(first_app);
+    let db = rusqlite::Connection::open(&path).unwrap();
+    let hash: String = db
+        .query_row("SELECT password_hash FROM administrator", [], |row| {
+            row.get(0)
+        })
+        .unwrap();
+    assert!(hash.starts_with("$argon2id$") && !hash.contains(PASSWORD));
+    drop(db);
+
+    let reopened = app(Some(&path), None);
+    assert_eq!(
+        request(&reopened, "GET", "/api/admin/levels", &token, Value::Null)
+            .await
+            .0,
+        StatusCode::UNAUTHORIZED
+    );
+    let token = login(&reopened).await;
+    let (_, map, _) = request(
+        &reopened,
+        "GET",
+        &format!("/api/admin/levels/{id}"),
+        &token,
+        Value::Null,
+    )
+    .await;
+    assert_eq!(map["title"], "Новая дорога");
+    assert_eq!(map["obstacles"], level["obstacles"]);
+    let (_, restored, _) = request(
+        &reopened,
+        "GET",
+        "/api/admin/competitions",
+        &token,
+        Value::Null,
+    )
+    .await;
+    assert_eq!(restored[0], saved, "изменение уровня не переписывает раунд");
+    let (_, copy, _) = request(
+        &reopened,
+        "POST",
+        &format!("/api/admin/competitions/{cid}/duplicate"),
+        &token,
+        Value::Null,
+    )
+    .await;
+    assert_eq!(copy["status"], "draft");
+    assert_eq!(copy["rounds"], saved["rounds"]);
+    assert_ne!(copy["code"], saved["code"]);
+    let (_, archived, _) = request(
+        &reopened,
+        "POST",
+        &format!("/api/admin/competitions/{cid}/archive"),
+        &token,
+        Value::Null,
+    )
+    .await;
+    assert_eq!(archived["status"], "archived");
+    assert_eq!(
+        request(
+            &reopened,
+            "PUT",
+            &format!("/api/admin/competitions/{cid}"),
+            &token,
+            competition
+        )
+        .await
+        .0,
+        StatusCode::CONFLICT
+    );
+    let (_, unused, _) = request(
+        &reopened,
+        "POST",
+        "/api/admin/levels",
+        &token,
+        data[0].clone(),
+    )
+    .await;
+    let unused_id = unused["id"].as_i64().unwrap();
+    assert_eq!(
+        request(
+            &reopened,
+            "DELETE",
+            &format!("/api/admin/levels/{unused_id}"),
+            &token,
+            Value::Null
+        )
+        .await
+        .0,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(
+        request(
+            &reopened,
+            "GET",
+            &format!("/api/admin/levels/{unused_id}"),
+            &token,
+            Value::Null
+        )
+        .await
+        .0,
+        StatusCode::NOT_FOUND
+    );
+}
+
+#[tokio::test]
+async fn every_template_runs_real_dsl_via_the_preview_api() {
+    let app = app(None, Some(PASSWORD));
+    let token = login(&app).await;
+    let data = templates(&app, &token).await;
+    assert_eq!(data.len(), 6);
+    for (index, level) in data.into_iter().enumerate() {
+        let (status, detail, _) =
+            request(&app, "POST", "/api/admin/preview", &token, level.clone()).await;
+        assert_eq!(status, StatusCode::OK, "{detail}");
+        let source = level["starter"].as_str().unwrap();
+        let (status, mut board, _) = request(
+            &app,
+            "POST",
+            "/api/admin/preview/sessions",
+            &token,
+            json!({"level":level,"source":source}),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED, "{board}");
+        let session = format!(
+            "/api/admin/preview/sessions/{}",
+            board["id"].as_str().unwrap()
+        );
+        assert_eq!(detail["board"], board["board"]);
+        for _ in 0..level["max_steps"].as_u64().unwrap() {
+            let (status, next, _) = request(
+                &app,
+                "POST",
+                &format!("{session}/step"),
+                &token,
+                Value::Null,
+            )
+            .await;
+            assert_eq!(status, StatusCode::OK, "{next}");
+            board = next;
+            if board["finished"] == true {
+                break;
+            }
+        }
+        assert_eq!(board["finished"], true, "{board}");
+        let snakes = board["board"]["snakes"].as_array().unwrap();
+        match index {
+            0..=3 => assert_eq!(board["success"], true, "{board}"),
+            4 => assert_eq!(snakes[0]["food_eaten"], 4),
+            _ => {
+                assert_eq!(snakes.len(), 2);
+                assert!(
+                    snakes.iter().all(|snake| snake["food_eaten"] == 1),
+                    "{board}"
+                );
+            }
+        }
+        assert_eq!(
+            request(&app, "DELETE", &session, &token, Value::Null)
+                .await
+                .0,
+            StatusCode::NO_CONTENT
+        );
+    }
+}

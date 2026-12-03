@@ -7,12 +7,18 @@ license = "MIT"
 
 [dependencies]
 arena-core = { path = "../arena-core" }
+snake-dsl = { path = "../snake-dsl" }
 network-protocol = { path = "../network-protocol" }
 axum = { version = "=0.8.9", features = ["ws"] }
 tokio = { version = "1.48", features = ["macros", "rt-multi-thread", "net", "sync", "time", "signal"] }
 futures-util = "0.3"
 serde_json = "1.0"
+serde = { version = "1.0", features = ["derive"] }
 uuid = { version = "1.29.3", features = ["v4"] }
+argon2 = { version = "0.6", features = ["getrandom"] }
+rusqlite = { version = "0.38", features = ["bundled"] }
 
 [dev-dependencies]
 tokio-tungstenite = "0.29"
+tower = { version = "0.5", features = ["util"] }
+tempfile = "3"

@@ -26,6 +26,9 @@ use tokio::sync::{Semaphore, mpsc};
 use uuid::Uuid;
 
 const MAX_CONNECTIONS: usize = 64;
+mod admin;
+mod training;
+pub use admin::{AdminStore, Error as AdminError};
 const MAX_RETAINED_SESSIONS: usize = 256;
 const MAX_ROOMS: usize = 16;
 const OUTBOUND_CAPACITY: usize = 64;
@@ -89,10 +92,23 @@ impl Room {
 
 /// Создаёт HTTP/WebSocket маршруты сервера.
 pub fn router(state: Arc<ServerState>) -> Router {
+    router_with_admin(
+        state,
+        Arc::new(AdminStore::open(None, None, false).expect("миграция тестовой базы")),
+    )
+}
+
+/// Создаёт маршруты с постоянным административным хранилищем.
+pub fn router_with_admin(state: Arc<ServerState>, admin: Arc<AdminStore>) -> Router {
     Router::new()
         .route("/health", get(|| async { "ok" }))
         .route("/ws", get(upgrade))
         .with_state(state)
+        .nest(
+            "/api/training",
+            training::router(training::Sessions::default()),
+        )
+        .nest("/api/admin", admin::router(admin))
 }
 
 async fn upgrade(

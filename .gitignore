@@ -11,4 +11,8 @@ Desktop.ini
 .env
 .env.*
 !.env.example
+/web/node_modules/
+/web/dist/
+/web/test-results/
+/.arena-data/
 
