@@ -38,6 +38,7 @@ pub struct BotObservation {
     pub obstacles: Vec<Position>,
     /// Номер завершённого логического шага.
     pub logical_step: u64,
+    pub energy: Option<u32>,
 }
 
 impl BotObservation {

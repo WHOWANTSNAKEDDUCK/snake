@@ -3,14 +3,27 @@ import { requestJson, type LevelDetail, type Point, type Session, type TrainingC
 export type Heading = "up" | "right" | "down" | "left";
 export type Start = { cell: Point; direction: Heading };
 export type Objective = { kind: "score" } | { kind: "reach"; cell: Point | null } | { kind: "food"; count: number };
+export type Mode = "food_hunt" | "survival" | "territory";
+export type CompetitionRules = {
+  mode: Mode; length_advantage: boolean; food_initial: number; food_minimum: number;
+  food_maximum: number; food_period: number; energy: number | null;
+  respawn_delay: number | null; food_goal: number | null;
+};
+export const competitionModes = {
+  food_hunt: ["Охота за едой", "Побеждает тот, кто собрал больше еды."],
+  survival: ["Последний выживший", "Останься последней живой змейкой. Еда восстанавливает энергию."],
+  territory: ["Захват пространства", "Расти каждый ход. Тела выбывших змей остаются на поле."],
+} as const;
+
 export type Draft = {
+  competition?: CompetitionRules | null;
   title: string; description: string; difficulty: "beginner" | "intermediate" | "advanced";
   loops: boolean; conditions: boolean; logic: boolean; starter: string; writing_seconds: number;
   width: number; height: number; players: number; length: number; max_steps: number;
   ticks_per_second: number; food_target: number; refill_food: boolean; seed: number;
   last_survivor: boolean; objective: Objective; obstacles: Point[]; food: Point[]; starts: Start[];
 };
-export type SavedLevel = Draft & { id: number };
+export type SavedLevel = Draft & { id: number; template_key?: string };
 export type Round = { level_id: number; writing_seconds: number; title?: string };
 export type CompetitionDraft = { title: string; description: string; players: number; ready: boolean; rounds: Round[] };
 export type Competition = Omit<CompetitionDraft, "ready"> & { id: number; code: string; status: "draft" | "ready" | "archived" };

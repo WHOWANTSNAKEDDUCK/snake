@@ -345,16 +345,85 @@ async fn maps_rounds_and_credentials_restore_after_reopening_the_database() {
 }
 
 #[tokio::test]
+async fn preinstalled_levels_are_stable_and_quick_competitions_open_the_lobby_atomically() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("arena.sqlite3");
+    let app_before = app(Some(&path), Some(PASSWORD));
+    let token = login(&app_before).await;
+    let (_, levels, _) =
+        request(&app_before, "GET", "/api/admin/levels", &token, Value::Null).await;
+    assert_eq!(levels.as_array().unwrap().len(), 21);
+    let lanes = levels
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|level| level["template_key"] == "parallel-4")
+        .unwrap();
+    let level_path = format!("/api/admin/levels/{}", lanes["id"]);
+    assert_eq!(
+        request(&app_before, "DELETE", &level_path, &token, Value::Null)
+            .await
+            .0,
+        StatusCode::CONFLICT
+    );
+    let path_quick = "/api/admin/competitions/quick";
+    assert_eq!(
+        request(&app_before, "POST", path_quick, "", Value::Null)
+            .await
+            .0,
+        StatusCode::UNAUTHORIZED
+    );
+    for _ in 0..4 {
+        let (status, event, _) =
+            request(&app_before, "POST", path_quick, &token, Value::Null).await;
+        assert_eq!(status, StatusCode::CREATED, "{event}");
+        assert_eq!(event["rounds"][0]["level_id"], lanes["id"]);
+        assert_eq!(event["rounds"][0]["writing_seconds"], 60);
+        let live_path = format!("/api/admin/live/{}", event["id"]);
+        let (status, live, _) = request(&app_before, "GET", &live_path, &token, Value::Null).await;
+        assert_eq!(status, StatusCode::OK, "{live}");
+        assert_eq!(live["event"]["phase"], "lobby");
+    }
+    assert_eq!(
+        request(&app_before, "POST", path_quick, &token, Value::Null)
+            .await
+            .0,
+        StatusCode::SERVICE_UNAVAILABLE
+    );
+    let (_, list, _) = request(
+        &app_before,
+        "GET",
+        "/api/admin/competitions",
+        &token,
+        Value::Null,
+    )
+    .await;
+    assert_eq!(list.as_array().unwrap().len(), 4);
+    drop(app_before);
+
+    let restored = app(Some(&path), None);
+    let token = login(&restored).await;
+    let (_, restored_levels, _) =
+        request(&restored, "GET", "/api/admin/levels", &token, Value::Null).await;
+    assert_eq!(restored_levels, levels);
+}
+
+#[tokio::test]
 async fn every_template_runs_real_dsl_via_the_preview_api() {
     let app = app(None, Some(PASSWORD));
     let token = login(&app).await;
     let data = templates(&app, &token).await;
-    assert_eq!(data.len(), 6);
+    assert_eq!(data.len(), 21);
     for (index, level) in data.into_iter().enumerate() {
         let (status, detail, _) =
             request(&app, "POST", "/api/admin/preview", &token, level.clone()).await;
         assert_eq!(status, StatusCode::OK, "{detail}");
         let source = level["starter"].as_str().unwrap();
+        if source.is_empty() {
+            // Демо-раунды используют разные решения для разных стартов.
+            assert!((12..21).contains(&index));
+            continue;
+        }
         let (status, mut board, _) = request(
             &app,
             "POST",
@@ -387,15 +456,23 @@ async fn every_template_runs_real_dsl_via_the_preview_api() {
         assert_eq!(board["finished"], true, "{board}");
         let snakes = board["board"]["snakes"].as_array().unwrap();
         match index {
-            0..=3 => assert_eq!(board["success"], true, "{board}"),
+            0..=3 | 6..=8 => assert_eq!(board["success"], true, "{board}"),
             4 => assert_eq!(snakes[0]["food_eaten"], 4),
-            _ => {
+            5 => {
                 assert_eq!(snakes.len(), 2);
                 assert!(
                     snakes.iter().all(|snake| snake["food_eaten"] == 1),
                     "{board}"
                 );
             }
+            9..=11 => {
+                assert_eq!(snakes.len(), level["players"].as_u64().unwrap() as usize);
+                assert!(
+                    snakes.iter().all(|snake| snake["food_eaten"] == 2),
+                    "{board}"
+                );
+            }
+            _ => unreachable!(),
         }
         assert_eq!(
             request(&app, "DELETE", &session, &token, Value::Null)

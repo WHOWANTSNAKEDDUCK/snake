@@ -2,6 +2,8 @@ mod db;
 mod history;
 mod matches;
 
+pub(super) use db::open_lobby;
+
 use std::{
     collections::BTreeMap,
     sync::{Arc, Mutex},
@@ -310,11 +312,11 @@ async fn snapshot(state: &Arc<AdminStore>, id: i64, role: Role) -> Result<serde_
         }else{None};
         let arena=if matches!(role,Role::Display) {
             service.live.matches.lock().map_err(|_|Error::unavailable())?
-                .get(&id).map(|running|crate::snapshot_view(running.arena.snapshot()))
+                .get(&id).map(|running|crate::arena_view(&running.arena))
         }else{None};
         let round=if e.ordinal>=0 {
             let (level,seconds)=db::level(conn,&e)?;
-            Some(serde_json::json!({"title":level.title,"description":level.description,"seconds":seconds,"hz":level.ticks_per_second,"goal":level.goal()}))
+            Some(serde_json::json!({"title":level.title,"description":level.description,"seconds":seconds,"hz":level.ticks_per_second,"goal":level.goal(),"mode":level.mode_title(),"max_steps":level.max_steps}))
         }else{None};
         let final_phase=matches!(e.phase.as_str(),"results"|"finished");
         let results=if final_phase{matches::rows(conn,&e)?}else{Vec::new()};
@@ -367,8 +369,9 @@ fn practice_map(
     let seed = u64::from(level.seed).wrapping_add(e.ordinal as u64);
     levels::shuffled_starts(&mut config, seed);
     let index = conn.query_row(
-        "SELECT COUNT(*) FROM contestants WHERE competition_id=?1 AND id<?2 AND excluded=0",
-        params![id, who],
+        "SELECT COUNT(*) FROM contestants WHERE competition_id=?1 AND excluded=0
+         AND CASE WHEN ?3 THEN name < (SELECT name FROM contestants WHERE id=?2) COLLATE BINARY ELSE id<?2 END",
+        params![id, who, level.rules().is_some()],
         |r| r.get::<_, u8>(0),
     )?;
     let mut start = config
@@ -380,6 +383,7 @@ fn practice_map(
     config.starting_snakes = vec![start];
     config.end_when_one_snake_remains = false;
     let features = level.features();
+    let rules = level.rules();
     Ok((
         e,
         level,
@@ -387,6 +391,8 @@ fn practice_map(
             config,
             seed,
             features,
+            rules,
+            opponents: false,
         },
     ))
 }
@@ -407,7 +413,7 @@ async fn work(
     Ok(Json(serde_json::json!({"id":format!("contest-{id}-{}",event.ordinal),"title":level.title,"difficulty":level.difficulty_label(),
         "description":level.description,"criterion":level.criterion(),"max_steps":level.max_steps,"starter":level.starter,
         "goal":level.goal(),"commands":training::commands(level.features()),"ticks_per_second":level.ticks_per_second,
-        "score_mode":scenario.config.training_objective.is_none(),"board":crate::snapshot_view(arena.snapshot())})).into_response())
+        "score_mode":scenario.config.training_objective.is_none(),"board":crate::arena_view(&arena)})).into_response())
 }
 
 #[derive(Deserialize)]

@@ -64,7 +64,7 @@ async fn levels_serve_the_right_commands_and_accept_working_solutions() {
     let app = app();
     let (status, levels) = request(&app, "GET", "/levels", None).await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(levels.as_array().unwrap().len(), 3);
+    assert_eq!(levels.as_array().unwrap().len(), 6);
     let solutions = [
         ("first", "вправо\nвправо\nвправо\nвправо", 4, 0, 4),
         (
@@ -79,7 +79,7 @@ async fn levels_serve_the_right_commands_and_accept_working_solutions() {
             "повторять всегда\n если справа свободно\n  вправо\n иначе\n  вверх\n конец\nконец",
             6,
             3,
-            17,
+            21,
         ),
     ];
     for (level, code, steps, food, command_count) in solutions {

@@ -15,9 +15,10 @@ pub struct Active {
     pub arena: Arena,
     ids: BTreeMap<SnakeId, i64>,
     interpreters: BTreeMap<SnakeId, Interpreter>,
-    failures: BTreeMap<SnakeId, String>,
+    failures: BTreeMap<SnakeId, snake_dsl::Diagnostic>,
     next: Instant,
     interval: Duration,
+    compute: Duration,
 }
 
 fn programs(conn: &Connection, e: &db::Event) -> Result<Vec<Frozen>> {
@@ -95,10 +96,16 @@ fn advance(conn: &mut Connection, live: &mut BTreeMap<i64, Active>, id: i64) -> 
             tx.commit()?;
         }
         "countdown" => {
-            let entries = programs(conn, &e)?;
+            let mut entries = programs(conn, &e)?;
             let level = db::level(conn, &e)?.0;
+            if level.rules().is_some() {
+                entries.sort_by(|a, b| a.name.cmp(&b.name));
+            }
             let seed = u64::from(level.seed).wrapping_add(e.ordinal as u64);
             let mut config = level.config().map_err(Error::invalid)?;
+            if level.rules().is_some() {
+                config.end_when_one_snake_remains = true;
+            }
             levels::shuffled_starts(&mut config, seed);
             let mut candidates = Vec::new();
             let slots = std::mem::take(&mut config.starting_snakes);
@@ -120,7 +127,7 @@ fn advance(conn: &mut Connection, live: &mut BTreeMap<i64, Active>, id: i64) -> 
                 tx.commit()?;
                 return Ok(());
             }
-            let mut arena = Arena::new(config, seed).map_err(Error::internal)?;
+            let mut arena = level.arena(config, seed).map_err(Error::internal)?;
             arena.start().map_err(Error::internal)?;
             let mut ids = BTreeMap::new();
             let mut interpreters = BTreeMap::new();
@@ -140,6 +147,7 @@ fn advance(conn: &mut Connection, live: &mut BTreeMap<i64, Active>, id: i64) -> 
                     interpreters,
                     failures: BTreeMap::new(),
                     next: Instant::now() + Duration::from_millis(450),
+                    compute: Duration::ZERO,
                     interval: Duration::from_secs_f64(1.0 / f64::from(level.ticks_per_second)),
                 },
             );
@@ -152,10 +160,12 @@ fn advance(conn: &mut Connection, live: &mut BTreeMap<i64, Active>, id: i64) -> 
                 return Ok(());
             }
             if running.arena.state() != MatchState::Finished {
+                let started = Instant::now();
                 let report = step_arena(&mut running.arena, &mut running.interpreters)
                     .map_err(Error::internal)?;
+                running.compute += started.elapsed();
                 for (id, error) in report.failures {
-                    running.failures.insert(id, error.to_string());
+                    running.failures.insert(id, error);
                 }
                 running.next += running.interval;
                 if running.next < Instant::now() {
@@ -184,10 +194,12 @@ pub struct Row {
     pub reason: String,
     pub algorithm_error: bool,
     pub winner: bool,
+    pub tournament_points: Option<f64>,
+    pub details: Option<serde_json::Value>,
 }
 
 fn persist_ineligible(conn: &Connection, e: &db::Event) -> Result<()> {
-    conn.execute("INSERT INTO round_results SELECT competition_id,ordinal,contestant_id,NULL,0,0,0,0,
+    conn.execute("INSERT INTO round_results (competition_id,ordinal,contestant_id,place,score,length,food,steps,reason,algorithm_error,winner) SELECT competition_id,ordinal,contestant_id,NULL,0,0,0,0,
         CASE WHEN status='missing' THEN 'Решение отсутствует' ELSE 'Ошибка исходного кода' END,1,0
         FROM frozen_programs WHERE competition_id=?1 AND ordinal=?2 AND status IN ('invalid','missing')",
         params![e.id,e.ordinal])?;
@@ -200,16 +212,34 @@ fn persist(conn: &mut Connection, e: &db::Event, running: &Active) -> Result<()>
         .result
         .as_ref()
         .ok_or_else(|| Error::conflict("Матч ещё не завершён."))?;
+    let rules = running.arena.rules();
+    let states: BTreeMap<_, _> = running
+        .arena
+        .snakes()
+        .iter()
+        .map(|snake| (snake.id(), snake))
+        .collect();
     let key = |snake: &arena_core::SnakeSnapshot| {
+        if let Some(rules) = rules {
+            return rules.ranking(states[&snake.id]);
+        }
         (
             result.winner == Some(snake.id),
-            snake.status == SnakeStatus::Alive,
-            snake.score,
-            snake.length,
+            u64::from(snake.status == SnakeStatus::Alive),
+            u64::from(snake.score),
+            snake.length as u64,
         )
     };
     let mut sorted: Vec<_> = snapshot.snakes.iter().collect();
     sorted.sort_by_key(|snake| (Reverse(key(snake)), snake.id));
+    let admitted = sorted.len() as i64;
+    let mut ties = BTreeMap::new();
+    for snake in sorted
+        .iter()
+        .filter(|snake| !running.failures.contains_key(&snake.id))
+    {
+        *ties.entry(key(snake)).or_insert(0_i64) += 1;
+    }
     let mut previous = None;
     let (mut index, mut place) = (0, 0);
     let tx = db::transaction(conn)?;
@@ -227,7 +257,8 @@ fn persist(conn: &mut Connection, e: &db::Event, running: &Active) -> Result<()>
                 previous = Some(score);
             }
             winner = result.winner == Some(snake.id)
-                || (result.winner.is_none()
+                || (rules.is_none()
+                    && result.winner.is_none()
                     && place == 1
                     && snake.status == SnakeStatus::Alive
                     && matches!(
@@ -236,7 +267,21 @@ fn persist(conn: &mut Connection, e: &db::Event, running: &Active) -> Result<()>
                     ));
         }
         let reason = match &snake.status {
-            SnakeStatus::Dead(DeathReason::BotFailure) => "Ошибка исполнения алгоритма",
+            SnakeStatus::Dead(DeathReason::BotFailure) => failed.map_or(
+                "Ошибка исполнения алгоритма",
+                |failure| match failure.kind {
+                    snake_dsl::ErrorKind::ProgramEnded => {
+                        "Алгоритм завершился. Для непрерывного движения используй цикл."
+                    }
+                    snake_dsl::ErrorKind::OperationBudget => {
+                        "Алгоритм превысил лимит вычислений за ход."
+                    }
+                    _ => "Ошибка исполнения алгоритма",
+                },
+            ),
+            SnakeStatus::Dead(DeathReason::Starvation) => {
+                "Змейке не хватило энергии. Попробуй чаще искать еду."
+            }
             SnakeStatus::Dead(DeathReason::Wall { .. }) => "Столкновение со стеной",
             SnakeStatus::Dead(DeathReason::Obstacle { .. }) => "Столкновение с препятствием",
             SnakeStatus::Dead(DeathReason::OwnBody { .. }) => "Столкновение со своим телом",
@@ -250,8 +295,29 @@ fn persist(conn: &mut Connection, e: &db::Event, running: &Active) -> Result<()>
             SnakeStatus::Alive if result.reason == MatchEndReason::StepLimit => "Лимит шагов",
             _ => "Матч завершён",
         };
+        let points_twice = rules.map(|_| {
+            if ranked {
+                (admitted + 1 - place) * 2 - (ties[&key(snake)] - 1)
+            } else {
+                0
+            }
+        });
+        let state = states[&snake.id];
+        let details = rules.map(|rules| serde_json::json!({
+            "mode": match rules.mode {
+                arena_core::CompetitionMode::FoodHunt => "food_hunt",
+                arena_core::CompetitionMode::Survival => "survival",
+                arena_core::CompetitionMode::Territory => "territory",
+            },
+            "initial_length":state.initial_length(), "max_length":state.max_length(),
+            "successful_steps":state.successful_steps(), "deaths":state.deaths(), "respawns":state.respawns(),
+            "occupied_cells":(rules.mode == arena_core::CompetitionMode::Territory).then_some(state.len()),
+            "algorithm_status":if ranked { "eligible" } else { "disqualified" },
+            "match_compute_us":running.compute.as_micros() as u64, "match_steps":snapshot.logical_step,
+        }).to_string());
         tx.execute(
-            "INSERT INTO round_results VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)",
+            "INSERT INTO round_results (competition_id,ordinal,contestant_id,place,score,length,food,steps,reason,algorithm_error,winner,points_twice,details)
+             VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)",
             params![
                 e.id,
                 e.ordinal,
@@ -263,12 +329,12 @@ fn persist(conn: &mut Connection, e: &db::Event, running: &Active) -> Result<()>
                 snake.steps_alive as i64,
                 reason,
                 !ranked,
-                winner
+                winner, points_twice, details
             ],
         )?;
         if let Some(error) = failed {
             tx.execute("UPDATE frozen_programs SET error=?4 WHERE competition_id=?1 AND ordinal=?2 AND contestant_id=?3",
-                params![e.id,e.ordinal,id,error])?;
+                params![e.id,e.ordinal,id,error.to_string()])?;
         }
     }
     tx.execute(
@@ -284,7 +350,7 @@ pub fn rows(conn: &Connection, e: &db::Event) -> Result<Vec<Row>> {
 }
 
 pub fn rows_at(conn: &Connection, id: i64, ordinal: i64) -> Result<Vec<Row>> {
-    let mut query=conn.prepare("SELECT r.contestant_id,c.name,r.place,r.score,r.length,r.food,r.steps,r.reason,r.algorithm_error,r.winner
+    let mut query=conn.prepare("SELECT r.contestant_id,c.name,r.place,r.score,r.length,r.food,r.steps,r.reason,r.algorithm_error,r.winner,r.points_twice,r.details
         FROM round_results r JOIN contestants c ON c.id=r.contestant_id WHERE r.competition_id=?1 AND r.ordinal=?2
         ORDER BY r.place IS NULL,r.place,r.contestant_id")?;
     Ok(query
@@ -300,6 +366,10 @@ pub fn rows_at(conn: &Connection, id: i64, ordinal: i64) -> Result<Vec<Row>> {
                 reason: r.get(7)?,
                 algorithm_error: r.get(8)?,
                 winner: r.get(9)?,
+                tournament_points: r.get::<_, Option<i64>>(10)?.map(|n| n as f64 / 2.0),
+                details: r
+                    .get::<_, Option<String>>(11)?
+                    .and_then(|value| serde_json::from_str(&value).ok()),
             })
         })?
         .collect::<rusqlite::Result<_>>()?)
@@ -308,13 +378,13 @@ pub fn rows_at(conn: &Connection, id: i64, ordinal: i64) -> Result<Vec<Row>> {
 #[derive(Serialize)]
 pub struct Total {
     pub name: String,
-    pub points: i64,
+    pub points: serde_json::Number,
     pub place: i64,
 }
 
 pub fn totals(conn: &Connection, e: &db::Event) -> Result<Vec<Total>> {
     let mut query=conn.prepare("WITH scores AS (
-        SELECT c.id,c.name,COALESCE(SUM(CASE WHEN r.place IS NOT NULL THEN ?2+1-r.place ELSE 0 END),0) AS points
+        SELECT c.id,c.name,COALESCE(SUM(COALESCE(r.points_twice, CASE WHEN r.place IS NOT NULL THEN 2*(?2+1-r.place) ELSE 0 END)),0) AS points
         FROM contestants c LEFT JOIN round_results r ON r.contestant_id=c.id WHERE c.competition_id=?1
         GROUP BY c.id HAVING c.excluded=0 OR COUNT(r.contestant_id)>0
     ) SELECT name,points,RANK() OVER(ORDER BY points DESC) FROM scores ORDER BY points DESC,id")?;
@@ -322,7 +392,15 @@ pub fn totals(conn: &Connection, e: &db::Event) -> Result<Vec<Total>> {
         .query_map(params![e.id, e.players], |r| {
             Ok(Total {
                 name: r.get(0)?,
-                points: r.get(1)?,
+                points: {
+                    let twice: i64 = r.get(1)?;
+                    if twice % 2 == 0 {
+                        (twice / 2).into()
+                    } else {
+                        serde_json::Number::from_f64(twice as f64 / 2.0)
+                            .expect("finite half points")
+                    }
+                },
                 place: r.get(2)?,
             })
         })?

@@ -60,6 +60,8 @@ pub struct Features {
     pub loops: bool,
     pub conditions: bool,
     pub logic: bool,
+    pub energy: bool,
+    pub advanced: bool,
 }
 
 impl Features {
@@ -67,16 +69,22 @@ impl Features {
         loops: false,
         conditions: false,
         logic: false,
+        energy: false,
+        advanced: false,
     };
     pub const INTERMEDIATE: Self = Self {
         loops: true,
         conditions: false,
         logic: false,
+        energy: false,
+        advanced: false,
     };
     pub const ADVANCED: Self = Self {
         loops: true,
         conditions: true,
         logic: true,
+        energy: false,
+        advanced: true,
     };
 }
 

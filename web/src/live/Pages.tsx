@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { ArrowRight, Flag, Maximize, Play, Send, Sprout } from "lucide-react";
+import { ArrowRight, Maximize, Send } from "lucide-react";
+import { Brand } from "../Brand";
 import { ArenaCanvas, colorForSnake } from "../Canvas";
 import QRCode from "qrcode";
 import { Workspace } from "../Training";
@@ -7,19 +8,15 @@ import { RequestError, type LevelDetail } from "../api";
 import { Clock, persona, phaseLabel, practiceClient, useLive, type Draft, type Snapshot } from "./model";
 import "./live.css";
 
-export function Brand() {
-  return <a className="brand live-brand" href="/"><span className="brand-icon"><Sprout size={20} /></span>Алгоритм<span className="brand-accent">.Арена</span></a>;
-}
-
-export function Home({ join = false, initialCode = "" }: { join?: boolean; initialCode?: string }) {
+export function Join({ initialCode = "" }: { initialCode?: string }) {
   const [code, setCode] = useState(initialCode);
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   return <><header className="top"><div className="shell top-inner"><Brand /><a className="link-button" href="/admin">Преподавателю</a></div></header>
-    <main className="shell home-content">
-      {join ? <section className="panel home-card"><h1>Присоединиться</h1>
-        <p>Попроси код у преподавателя и выбери псевдоним.</p>
+    <main className="shell entry-content">
+      <section className="panel entry-card"><h1>Присоединиться</h1>
+        <p>Введи код, который дал преподаватель.</p>
         <form className="live-form" onSubmit={event => {
           event.preventDefault(); setBusy(true); setError("");
           persona.join(code, name).then(answer => {
@@ -28,21 +25,18 @@ export function Home({ join = false, initialCode = "" }: { join?: boolean; initi
           }).catch(failure => setError(failure.message)).finally(() => setBusy(false));
         }}>
           <label>Код соревнования<input required minLength={10} maxLength={10} value={code}
-            autoCapitalize="characters" onChange={event => setCode(event.target.value.toUpperCase())} /></label>
+            autoComplete="off" autoCapitalize="characters" spellCheck={false}
+            onChange={event => setCode(event.target.value.trim().toUpperCase())} /></label>
           <label>Имя или псевдоним<input required maxLength={28} value={name} onChange={event => setName(event.target.value)} /></label>
           {error && <p role="alert" className="live-error">{error}</p>}
-          <button className="live-primary" disabled={busy}>Войти в зал <ArrowRight size={17} /></button>
-        </form></section> : <>
-        <h1>Напиши алгоритм. Управляй змейкой.</h1>
-        <p>Введи код от преподавателя, чтобы соревноваться с классом, или попробуй команды на тренировке.</p>
-        <div className="home-actions"><a className="panel home-card" href="/join"><Flag size={24} /><h2>Присоединиться к соревнованию</h2><ArrowRight size={17} /></a>
-          <a className="panel home-card" href="/training"><Play size={24} /><h2>Тренироваться самостоятельно</h2><ArrowRight size={17} /></a></div>
+          <button className="live-primary" disabled={busy}>{busy ? "Подключаемся…" : "Войти в соревнование"} <ArrowRight size={17} /></button>
+        </form>
         <ReturnLink />
-      </>}
+      </section>
     </main></>;
 }
 
-function ReturnLink() {
+export function ReturnLink() {
   let saved: string | null = null;
   try { saved = localStorage.getItem("arena-contest"); } catch { /* Хранилище недоступно. */ }
   return saved && /^\d+$/.test(saved) ? <a className="return-link" href={"/join/" + saved}>Вернуться в своё соревнование</a> : null;
@@ -54,10 +48,10 @@ export function Participant({ id }: { id: string }) {
   const phase = snapshot?.event.phase;
   const name = snapshot?.participants.find(person => person.id === snapshot.me)?.name;
   return <><header className="top"><div className="shell top-inner"><Brand /><span className="top-mode">{name ?? "Участник"}</span></div></header>
-    <main className="shell live-main">
+    <main className={phase === "writing" || phase === "results" || phase === "finished" ? "shell live-main" : "shell live-main live-narrow"}>
       {!snapshot ? <div className="panel live-card" role="status">{error || "Подключаемся к соревнованию…"} {error && <a href="/join">Ввести код</a>}</div> : <>
         <div className="live-heading">
-          <div><p>{snapshot.event.title} · {phaseLabel[snapshot.event.phase]}</p>
+          <div><div className="breadcrumb">{snapshot.event.title}</div>
             <h1>{phase === "writing" ? snapshot.round?.title : phaseLabel[snapshot.event.phase]}</h1>
             <p>{phase === "writing" ? snapshot.round?.description : snapshot.event.description}</p></div>
           {(phase === "writing" || phase === "countdown") && <div className="timer-block"><Clock snapshot={snapshot} received={received} />
@@ -65,11 +59,11 @@ export function Participant({ id }: { id: string }) {
         </div>
         {!connected && <p role="status" className="live-connection">Восстанавливаем соединение…</p>}
         {phase === "lobby" && <section className="panel live-card">
-          <h2>{name}, ты в зале ожидания</h2><p>Подключено {snapshot.participants.filter(person => person.connected).length} из {snapshot.event.players}. Дождись, пока преподаватель откроет раунд.</p>
+          <h2>{name}, ты в зале ожидания</h2><p>Подключено {snapshot.participants.filter(person => person.connected).length} из {snapshot.event.players}. Преподаватель скоро начнёт раунд.</p>
         </section>}
         {phase === "writing" && <ParticipantWork key={snapshot.event.ordinal} id={id} snapshot={snapshot} connected={connected} />}
         {(phase === "frozen" || phase === "countdown" || phase === "match") && <section className="panel live-card">
-          <h2>Редактирование закрыто</h2><p>{snapshot.own_error ?? (snapshot.draft?.saved_ms ? "Твой сохранённый алгоритм зафиксирован. Теперь можно смотреть матч." : "Решение не было сохранено, поэтому змейка не участвует в матче.")}</p>
+          <h2>Редактирование закрыто</h2><p>{snapshot.own_error ?? (snapshot.draft?.saved_ms ? "Твой алгоритм принят." : "Решение не было сохранено, поэтому змейка не участвует в матче.")}</p>
           <a href={"/display/" + id}>Смотреть общую арену</a>
         </section>}
         {(phase === "results" || phase === "finished") && <Results snapshot={snapshot} />}
@@ -176,11 +170,14 @@ function DraftWorkspace({ id, ordinal, level, incoming, connected }: { id: strin
 
 export function Results({ snapshot }: { snapshot: Snapshot }) {
   const winners = snapshot.results.filter(row => row.winner).map(row => row.name);
+  const tied = snapshot.results.filter(row => row.place === 1).map(row => row.name);
+  const draw = tied.length > 1;
+  const competitive = snapshot.results.some(row => row.details);
   return <section className="panel live-results">
     {snapshot.event.interrupted ? <h2>Раунд прерван. Результаты не начислены.</h2>
-      : <><h2>{winners.length > 1 ? "Ничья: " + winners.join(", ") : winners.length === 1 ? "Победитель: " + winners[0] : "Без победителя"}</h2>
-        <div className="results-table"><table><thead><tr><th>Место</th><th>Участник</th><th>Очки</th><th>Длина</th><th>Еда</th><th>Шаги</th><th>Причина завершения</th></tr></thead>
-          <tbody>{snapshot.results.map(row => <tr key={row.contestant_id}><td>{row.place ?? "—"}</td><td>{row.name}</td><td>{row.score}</td><td>{row.length}</td>
+      : <><h2>{draw || winners.length > 1 ? "Ничья — " + (draw ? tied : winners).join(", ") : winners.length === 1 ? "Победитель: " + winners[0] : "Без победителя"}</h2>
+        <div className="results-table"><table><thead><tr><th>Место</th><th>Участник</th><th>Игровые очки</th>{competitive && <th>Турнирные баллы</th>}<th>Длина</th><th>Еда</th><th>Шаги</th><th>Причина завершения</th></tr></thead>
+          <tbody>{snapshot.results.map(row => <tr key={row.contestant_id}><td>{row.place ?? "—"}</td><td>{row.name}</td><td>{row.score}</td>{competitive && <td>{row.tournament_points ?? 0}</td>}<td>{row.length}</td>
             <td>{row.food}</td><td>{row.steps}</td><td>{row.reason}</td></tr>)}</tbody></table></div></>}
     <h2>Общий зачёт</h2>
     <ol className="overall">{snapshot.totals.map(row => <li key={row.name}><strong>{row.place}. {row.name}</strong><span>{row.points} б.</span></li>)}</ol>
@@ -196,7 +193,7 @@ export function Display({ id }: { id: string }) {
   const { snapshot, connected, received, error } = useLive(path, path + "/ws");
   const phase = snapshot?.event.phase;
   return <main className="projector" ref={ref}>
-    <header className="display-top"><span>Алгоритм.Арена</span><strong>{snapshot?.event.title ?? "Трансляция"}</strong>
+    <header className="display-top"><Brand /><strong>{snapshot?.event.title ?? "Трансляция"}</strong>
       <button title="Полноэкранный режим" aria-label="Полноэкранный режим" onClick={() => {
         const request = document.fullscreenElement ? document.exitFullscreen() : ref.current?.requestFullscreen();
         request?.catch(() => setFullscreenError("Браузер не включил полноэкранный режим."));
@@ -213,15 +210,7 @@ export function Display({ id }: { id: string }) {
         <progress max={Math.max(snapshot.participants.length, 1)} value={snapshot.ready} /></section>}
       {(phase === "frozen" || phase === "countdown") && <section className="display-stage"><h1>Приём решений завершён</h1>
         {phase === "countdown" ? <Clock snapshot={snapshot} received={received} /> : <p>Проверяем сохранённые алгоритмы…</p>}</section>}
-      {phase === "match" && snapshot.arena && <div className="display-match">
-        <div className="display-board" style={{ maxWidth: `min(100%, ${68 * snapshot.arena.width / snapshot.arena.height}vh)` }}>
-          <ArenaCanvas board={snapshot.arena} goal={snapshot.round?.goal ?? null} effect={null} duration={Math.min(150, 1000 / (snapshot.round?.hz ?? 5))} runId={String(snapshot.event.ordinal)} projector />
-        </div><aside><h2>{snapshot.round?.title}</h2><p>Шаг {snapshot.arena.tick}</p>
-          <div className="display-leaders">{[...snapshot.arena.snakes].sort((a, b) => b.score - a.score || Number(b.alive)-Number(a.alive) || a.id - b.id).slice(0,10).map(snake =>
-            <div key={snake.id}><span className="leader-dot" style={{ background: colorForSnake(snake.id - 1) }} />
-              <span>{snapshot.arena!.snakes.length > 8 && `${snake.id}. `}{snake.name}{!snake.alive && <small>Выбыла</small>}</span><strong>{snake.score}</strong></div>)}</div>
-          {snapshot.arena.snakes.length > 10 && <p>Ещё {snapshot.arena.snakes.length - 10} участников · полная таблица после матча</p>}
-        </aside></div>}
+      {phase === "match" && snapshot.arena && <ProjectorMatch key={snapshot.event.ordinal} snapshot={snapshot} />}
       {(phase === "results" || phase === "finished") && <><h1>{phaseLabel[phase]}</h1><Results snapshot={snapshot} /></>}
     </>}
   </main>;
@@ -243,3 +232,55 @@ function JoinQr({ code, origin }: { code: string; origin?: string | null }) {
     <figcaption>{new URL(url).host}</figcaption></figure> : null;
 }
 
+
+
+function ProjectorMatch({ snapshot }: { snapshot: Snapshot }) {
+  const arena = snapshot.arena!;
+  const previous = useRef<typeof arena | undefined>(undefined);
+  const [events, setEvents] = useState<string[]>([]);
+  useEffect(() => {
+    const prior = previous.current;
+    previous.current = arena;
+    if (!prior || prior.tick >= arena.tick) return;
+    const changes = arena.snakes.flatMap(snake => {
+      const before = prior.snakes.find(item => item.id === snake.id);
+      if (!before) return [];
+      const notes = [];
+      if (snake.food_eaten > before.food_eaten) notes.push(`${snake.name} · еда +${snake.food_eaten - before.food_eaten}`);
+      if ((snake.deaths ?? 0) > (before.deaths ?? 0)) notes.push(`${snake.name} · ${snake.death_reason ?? "Столкновение"}`);
+      if ((snake.respawns ?? 0) > (before.respawns ?? 0)) notes.push(`${snake.name} · возрождение`);
+      return notes;
+    });
+    if (changes.length) setEvents(items => [...changes, ...items].slice(0, 5));
+  }, [arena]);
+  const live = arena.snakes.filter(snake => snake.alive).length;
+  const mode = snapshot.round?.mode;
+  const key = (snake: typeof arena.snakes[number]) => mode === "Охота за едой"
+    ? [snake.food_eaten, -(snake.deaths ?? 0), (snake.steps_alive ?? 0) - (snake.deaths ?? 0)]
+    : mode === "Захват пространства"
+      ? [Number(snake.alive), snake.alive ? snake.segments.length : snake.steps_alive ?? 0]
+      : [Number(snake.alive), snake.alive ? snake.food_eaten : snake.steps_alive ?? 0, snake.segments.length];
+  const leaders = [...arena.snakes].sort((a, b) => {
+    const left = key(a);
+    const right = key(b);
+    return left.reduce((order, value, index) => order || right[index] - value, 0);
+  });
+  return <div className="display-match">
+    <div className="display-board" style={{ maxWidth: `min(100%, ${68 * arena.width / arena.height}vh)` }}>
+      <ArenaCanvas board={arena} goal={snapshot.round?.goal ?? null} effect={null}
+        duration={Math.min(150, 1000 / (snapshot.round?.hz ?? 5))} runId={String(snapshot.event.ordinal)} projector />
+    </div>
+    <aside><h2>{mode ?? snapshot.round?.title}</h2>
+      <p>Раунд {snapshot.event.ordinal + 1} из {snapshot.event.round_count} · шаг {arena.tick}
+        {snapshot.round?.max_steps && ` · осталось ${Math.max(0, snapshot.round.max_steps - arena.tick)}`}</p>
+      <p>На поле {live} · выбыли {arena.snakes.filter(snake => !snake.alive && !snake.waiting_respawn).length}
+        {arena.snakes.some(snake => snake.waiting_respawn) && ` · ждут ${arena.snakes.filter(snake => snake.waiting_respawn).length}`}</p>
+      <div className="display-leaders">{leaders.slice(0, 10).map(snake => <div key={snake.id}>
+        <span style={{ borderInlineStart: "3px solid " + colorForSnake(snake.id - 1), paddingInlineStart: 6 }}>{snake.name}{!snake.alive && <small>{snake.waiting_respawn ? "Ждёт возрождения" : "Выбыла"}</small>}</span>
+        <strong>{mode === "Захват пространства" ? (snake.alive || snake.retained ? snake.segments.length : 0) : snake.score}
+          {snake.alive && snake.energy !== undefined && ` · ⚡ ${snake.energy}`}</strong></div>)}</div>
+      {arena.snakes.length > 10 && <p>Ещё {arena.snakes.length - 10} участников</p>}
+      {events.length > 0 && <ul className="display-events">{events.map((event, index) => <li key={index}>{event}</li>)}</ul>}
+    </aside>
+  </div>;
+}

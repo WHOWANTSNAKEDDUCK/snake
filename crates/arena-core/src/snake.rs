@@ -13,19 +13,33 @@ pub struct SnakeId(
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum DeathReason {
     /// Голова вышла за пределы поля.
-    Wall { position: Position },
+    Wall {
+        position: Position,
+    },
     /// Голова пересекла неподвижное препятствие.
-    Obstacle { position: Position },
+    Obstacle {
+        position: Position,
+    },
     /// Голова пересекла собственное тело.
-    OwnBody { position: Position },
+    OwnBody {
+        position: Position,
+    },
     /// Голова пересекла тело участника `owner`.
-    SnakeBody { position: Position, owner: SnakeId },
+    SnakeBody {
+        position: Position,
+        owner: SnakeId,
+    },
     /// Головы столкнулись в одной клетке.
-    HeadCollision { position: Position },
+    HeadCollision {
+        position: Position,
+    },
     /// Две головы обменялись клетками за один шаг.
-    HeadSwap { other: SnakeId },
+    HeadSwap {
+        other: SnakeId,
+    },
     /// Алгоритм не вернул допустимое решение или завершился с runtime-ошибкой.
     BotFailure,
+    Starvation,
 }
 
 /// Текущий статус участника.
@@ -85,10 +99,20 @@ pub struct Snake {
     pub(crate) food_eaten: u32,
     pub(crate) steps_alive: u64,
     pub(crate) status: SnakeStatus,
+    pub(crate) energy: Option<u32>,
+    pub(crate) initial_length: usize,
+    pub(crate) max_length: usize,
+    pub(crate) successful_steps: u64,
+    pub(crate) deaths: u32,
+    pub(crate) respawns: u32,
+    pub(crate) respawn_at: Option<u64>,
+    pub(crate) start: Position,
 }
 
 impl Snake {
     pub(crate) fn from_config(id: SnakeId, config: SnakeConfig) -> Self {
+        let initial_length = config.segments.len();
+        let start = config.segments[0];
         Self {
             id,
             name: config.name,
@@ -98,6 +122,14 @@ impl Snake {
             food_eaten: 0,
             steps_alive: 0,
             status: SnakeStatus::Alive,
+            energy: None,
+            initial_length,
+            max_length: initial_length,
+            successful_steps: 0,
+            deaths: 0,
+            respawns: 0,
+            respawn_at: None,
+            start,
         }
     }
 
@@ -153,11 +185,41 @@ impl Snake {
         }
     }
 
+    pub fn energy(&self) -> Option<u32> {
+        self.energy
+    }
+    pub fn initial_length(&self) -> usize {
+        self.initial_length
+    }
+    pub fn max_length(&self) -> usize {
+        self.max_length
+    }
+    pub fn successful_steps(&self) -> u64 {
+        self.successful_steps
+    }
+    pub fn deaths(&self) -> u32 {
+        self.deaths
+    }
+    pub fn respawns(&self) -> u32 {
+        self.respawns
+    }
+    pub fn awaiting_respawn(&self) -> bool {
+        self.respawn_at.is_some()
+    }
+
+    pub(crate) fn die(&mut self, reason: DeathReason, respawn_at: Option<u64>) {
+        self.deaths = self.deaths.saturating_add(1);
+        self.respawn_at = respawn_at;
+        self.status = SnakeStatus::Dead(reason);
+    }
+
     pub(crate) fn move_to(&mut self, position: Position, direction: Direction, grow: bool) {
         self.direction = direction;
         self.segments.push_front(position);
         if !grow {
             self.segments.pop_back();
         }
+        self.max_length = self.max_length.max(self.segments.len());
+        self.successful_steps = self.successful_steps.saturating_add(1);
     }
 }

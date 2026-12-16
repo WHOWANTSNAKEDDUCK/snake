@@ -1,0 +1,96 @@
+@startuml
+skinparam defaultFontName Arial
+hide empty members
+class Arena <<struct>> {
+  seed: u64
+  logical_step: u64
+  rules: Option<CompetitionRules>
+  +start()
+  +step_with_disqualified(...)
+  +observe(snake_id): Option<BotObservation>
+  +snapshot(): ArenaSnapshot
+}
+class Board <<struct>> {
+  +contains(position): bool
+  +has_obstacle(position): bool
+}
+class Snake <<struct>> {
+  id: SnakeId
+  segments: VecDeque<Position>
+  direction: Direction
+  energy: Option<u32>
+  +head(): Position
+  +len(): usize
+}
+class Position <<struct>> {
+  x: i32
+  y: i32
+  +stepped(direction): Option<Position>
+}
+enum Direction {
+  Up
+  Right
+  Down
+  Left
+}
+class CompetitionRules <<struct>> {
+  mode: CompetitionMode
+  length_advantage: bool
+  food: FoodSchedule
+  energy: Option<u32>
+  respawn_delay: Option<u64>
+  food_goal: Option<u32>
+  +ranking(snake): RankingKey
+}
+enum CompetitionMode {
+  FoodHunt
+  Survival
+  Territory
+}
+interface RandomSource <<trait>> {
+  +next_u64(): u64
+}
+class SeededRng <<struct>> {
+  state: u64
+}
+class BotObservation <<struct>>
+class MatchResult <<struct>> {
+  winner: Option<SnakeId>
+  final_standings: Vec<Standing>
+}
+class Program <<struct>> {
+  code: Arc<[Instruction]>
+  budget: usize
+  +prepare(source, features, limits): Result<Program, Diagnostic>
+  +check(source, features, limits): Result<(), Diagnostic>
+  +instantiate(): Interpreter
+}
+class Interpreter <<struct>> {
+  pc: usize
+  repeats: Vec<u32>
+  conditions: Vec<bool>
+  state: ExecutionState
+  +decide(observation): Result<Direction, Diagnostic>
+  +restart()
+}
+enum ExecutionState {
+  Ready
+  Suspended
+  Finished
+  Failed(Diagnostic)
+}
+SeededRng ..|> RandomSource : impl
+Arena *-- "1" SeededRng
+Arena *-- "1" Board
+Arena *-- "0..*" Snake
+Arena *-- "0..1" CompetitionRules
+Arena *-- "0..1" MatchResult
+Arena ..> BotObservation : observe
+Snake *-- "1..*" Position : segments
+Snake --> Direction
+CompetitionRules --> CompetitionMode
+Interpreter *-- Program
+Interpreter --> ExecutionState
+Interpreter ..> BotObservation : decide
+Interpreter ..> Direction : возвращает
+@enduml

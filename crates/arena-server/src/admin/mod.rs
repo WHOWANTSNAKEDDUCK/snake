@@ -176,6 +176,7 @@ pub(super) fn router(state: Arc<AdminStore>) -> Router {
         .route("/competitions/{id}/duplicate", post(duplicate))
         .route("/competitions/{id}/archive", post(archive))
         .route("/competitions/demo", post(demo))
+        .route("/competitions/quick", post(quick))
         .route("/preview", post(preview))
         .route("/preview/check", post(preview_check))
         .route("/preview/sessions", post(preview_create))
@@ -420,6 +421,35 @@ async fn demo(State(state): State<Arc<AdminStore>>) -> Result<Json<store::Compet
     state.database(store::create_demo).await.map(Json)
 }
 
+async fn quick(
+    State(state): State<Arc<AdminStore>>,
+) -> Result<(StatusCode, Json<store::Competition>)> {
+    let competition = state.database(store::quick_competition).await?;
+    Ok((StatusCode::CREATED, Json(competition)))
+}
+
+pub(super) fn competitive_practice(id: &str, opponents: usize) -> Option<Scenario> {
+    let index = match id {
+        "contest-food" => 0,
+        "contest-survival" => 1,
+        "contest-territory" => 2,
+        _ => return None,
+    };
+    let (_, level) = levels::competition_catalog().nth(index)?;
+    let mut config = level.config().ok()?;
+    let seed = u64::from(level.seed);
+    levels::shuffled_starts(&mut config, seed);
+    config.starting_snakes.truncate(opponents + 1);
+    config.starting_snakes[0].name = "Твоя змейка".into();
+    Some(Scenario {
+        config,
+        seed,
+        features: level.features(),
+        rules: level.rules(),
+        opponents: true,
+    })
+}
+
 fn scenario(level: &LevelDraft) -> Result<Scenario> {
     let mut config = level.config().map_err(Error::invalid)?;
     let seed = u64::from(level.seed);
@@ -428,6 +458,8 @@ fn scenario(level: &LevelDraft) -> Result<Scenario> {
         config,
         seed,
         features: level.features(),
+        rules: level.rules(),
+        opponents: false,
     })
 }
 
@@ -442,7 +474,7 @@ async fn preview(data: Result<Json<LevelDraft>, JsonRejection>) -> Result<Respon
         "id": "admin-preview", "title": level.title, "description": level.description,
         "difficulty": level.difficulty_label(), "criterion": level.criterion(),
         "max_steps": level.max_steps, "starter": level.starter, "goal": level.goal(),
-        "commands": training::commands(scenario.features), "board": crate::snapshot_view(arena.snapshot()),
+        "commands": training::commands(scenario.features), "board": crate::arena_view(&arena),
         "ticks_per_second": level.ticks_per_second, "score_mode": scenario.config.training_objective.is_none(),
     })).into_response())
 }

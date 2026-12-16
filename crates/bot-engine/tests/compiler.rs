@@ -221,6 +221,7 @@ fn sdk_state() -> GameState {
             active: true,
         }],
         logical_step: 23,
+        energy: None,
     }
 }
 

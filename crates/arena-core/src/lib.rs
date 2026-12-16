@@ -5,6 +5,7 @@
 
 pub mod arena;
 pub mod board;
+pub mod competition;
 pub mod config;
 pub mod direction;
 pub mod events;
@@ -18,6 +19,7 @@ pub use arena::{
     ActionError, Arena, ArenaError, ArenaSnapshot, BotAction, MatchState, SnakeSnapshot, StepReport,
 };
 pub use board::{Board, BoardError};
+pub use competition::{CompetitionMode, CompetitionRules, FoodSchedule, RankingKey};
 pub use config::{ArenaConfig, ConfigError, SnakeConfigError, SnakeConfigIndex, TrainingObjective};
 pub use direction::Direction;
 pub use events::{GameEvent, MatchEndReason, MatchResult, Standing};

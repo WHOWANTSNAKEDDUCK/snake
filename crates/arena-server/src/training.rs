@@ -23,6 +23,8 @@ use serde::{Deserialize, Serialize};
 use snake_dsl::{Diagnostic, ErrorKind, Features, Interpreter, Limits, Program, step_arena};
 use uuid::Uuid;
 
+mod practice_bots;
+
 const SESSION_LIMIT: usize = 128;
 const SESSION_TTL: Duration = Duration::from_secs(30 * 60);
 const BODY_LIMIT: usize = 100 * 1024;
@@ -33,6 +35,7 @@ type ApiResult<T> = Result<T, ApiError>;
 pub(super) fn router(sessions: Sessions) -> Router {
     Router::new()
         .route("/levels", get(levels))
+        .route("/opponents", get(|| async { Json(practice_bots::SOURCES) }))
         .route("/levels/{id}", get(level_detail))
         .route("/levels/{id}/check", post(check))
         .route("/levels/{id}/sessions", post(create))
@@ -69,7 +72,7 @@ struct Level {
     starter: &'static str,
 }
 
-const LEVELS: [Level; 3] = [
+const LEVELS: [Level; 6] = [
     Level {
         id: "first",
         title: "Первые шаги",
@@ -97,6 +100,33 @@ const LEVELS: [Level; 3] = [
         max_steps: 18,
         starter: "повторять всегда\n    если справа свободно\n        вправо\n    иначе\n        вверх\n    конец\nконец\n",
     },
+    Level {
+        id: "contest-food",
+        title: "Охота за едой",
+        difficulty: "Продвинутый",
+        description: "Собирай общие ресурсы. После столкновения есть возможность возродиться.",
+        criterion: "Собрать больше еды. При равенстве учитываются смерти и успешные шаги.",
+        max_steps: 300,
+        starter: "",
+    },
+    Level {
+        id: "contest-survival",
+        title: "Последний выживший",
+        difficulty: "Продвинутый",
+        description: "Ищи еду для восстановления энергии и избегай встречных столкновений.",
+        criterion: "Остаться последней живой змейкой.",
+        max_steps: 400,
+        starter: "",
+    },
+    Level {
+        id: "contest-territory",
+        title: "Захват пространства",
+        difficulty: "Продвинутый",
+        description: "Расти каждый ход. Тела выбывших змей остаются на поле.",
+        criterion: "Выжить и занять больше клеток.",
+        max_steps: 400,
+        starter: "",
+    },
 ];
 
 impl Level {
@@ -104,6 +134,10 @@ impl Level {
         match self.id {
             "first" => Features::BEGINNER,
             "route" => Features::INTERMEDIATE,
+            "contest-survival" => Features {
+                energy: true,
+                ..Features::ADVANCED
+            },
             _ => Features::ADVANCED,
         }
     }
@@ -116,7 +150,10 @@ impl Level {
         }
     }
 
-    fn scenario(self) -> ApiResult<Scenario> {
+    fn scenario(self, opponents: usize) -> ApiResult<Scenario> {
+        if let Some(scenario) = super::admin::competitive_practice(self.id, opponents) {
+            return Ok(scenario);
+        }
         let start = Position::new(1, if self.id == "route" { 1 } else { 2 });
         let snake = SnakeConfig::straight("Твоя змейка", start, 2, Direction::Right)
             .ok_or_else(ApiError::internal)?;
@@ -154,6 +191,8 @@ impl Level {
             },
             seed: 42,
             features: self.features(),
+            rules: None,
+            opponents: false,
         })
     }
 }
@@ -278,6 +317,43 @@ pub(super) fn commands(features: Features) -> Vec<Command> {
             },
         ]);
     }
+    if features.conditions && features.advanced {
+        for (name, description, example) in [
+            (
+                "ближайшая еда",
+                "Направление к ближайшей еде.",
+                "справа ближайшая еда",
+            ),
+            (
+                "соперник",
+                "В соседней клетке есть голова или тело соперника.",
+                "сверху соперник",
+            ),
+            (
+                "опасно",
+                "Стена, занятая клетка или запрещённый разворот.",
+                "слева опасно",
+            ),
+            ("движусь", "Текущее направление змейки.", "движусь вправо"),
+        ] {
+            list.push(Command {
+                category: "Арена",
+                name,
+                description,
+                example,
+                fragment: true,
+            });
+        }
+    }
+    if features.conditions && features.energy {
+        list.push(Command {
+            category: "Арена",
+            name: "энергия",
+            description: "Проверка оставшегося запаса энергии.",
+            example: "энергия меньше 30",
+            fragment: true,
+        });
+    }
     list
 }
 
@@ -290,7 +366,7 @@ struct LevelDetail {
     board: ArenaView,
 }
 
-async fn levels() -> Json<[Level; 3]> {
+async fn levels() -> Json<[Level; 6]> {
     Json(LEVELS)
 }
 
@@ -307,7 +383,7 @@ async fn level_detail(Path(id): Path<String>) -> ApiResult<Json<LevelDetail>> {
         level,
         commands: commands(level.features()),
         goal: level.goal().map(super::position),
-        board: super::snapshot_view(level.scenario()?.arena()?.snapshot()),
+        board: super::arena_view(&level.scenario(0)?.arena()?),
     }))
 }
 
@@ -315,6 +391,8 @@ async fn level_detail(Path(id): Path<String>) -> ApiResult<Json<LevelDetail>> {
 #[serde(deny_unknown_fields)]
 struct Source {
     source: String,
+    #[serde(default)]
+    opponents: usize,
 }
 
 fn source(body: Result<Json<Source>, JsonRejection>) -> ApiResult<String> {
@@ -343,12 +421,17 @@ pub(super) struct Scenario {
     pub config: ArenaConfig,
     pub seed: u64,
     pub features: Features,
+    pub rules: Option<arena_core::CompetitionRules>,
+    pub opponents: bool,
 }
 
 impl Scenario {
     pub fn arena(&self) -> ApiResult<Arena> {
-        let mut arena =
-            Arena::new(self.config.clone(), self.seed).map_err(|_| ApiError::internal())?;
+        let mut arena = match self.rules {
+            Some(rules) => Arena::new_competition(self.config.clone(), self.seed, rules),
+            None => Arena::new(self.config.clone(), self.seed),
+        }
+        .map_err(|_| ApiError::internal())?;
         arena.start().map_err(|_| ApiError::internal())?;
         Ok(arena)
     }
@@ -371,8 +454,22 @@ impl Session {
         let interpreters = arena
             .snakes()
             .iter()
-            .map(|snake| (snake.id(), program.instantiate()))
-            .collect();
+            .enumerate()
+            .map(|(index, snake)| {
+                let interpreter = if scenario.opponents && index > 0 {
+                    Program::prepare(
+                        practice_bots::SOURCES[(index - 1) % practice_bots::SOURCES.len()].1,
+                        Features::ADVANCED,
+                        Limits::default(),
+                    )
+                    .map_err(ApiError::diagnostic)?
+                    .instantiate()
+                } else {
+                    program.instantiate()
+                };
+                Ok((snake.id(), interpreter))
+            })
+            .collect::<ApiResult<_>>()?;
         Ok(Self {
             scenario,
             expires,
@@ -420,7 +517,7 @@ impl Session {
             placements: snapshot.result.as_ref().map_or_else(Vec::new, |result| {
                 placements(&result.final_standings, result.winner)
             }),
-            board: super::snapshot_view(snapshot),
+            board: super::arena_view(&self.arena),
         }
     }
 }
@@ -527,7 +624,16 @@ async fn create(
     body: Result<Json<Source>, JsonRejection>,
 ) -> ApiResult<(StatusCode, Json<SessionView>)> {
     let level = find_level(&id)?;
-    create_session(&sessions, level.scenario()?, &source(body)?)
+    let body = body
+        .map_err(|error| source(Err(error)).expect_err("invalid request"))?
+        .0;
+    if body.opponents >= arena_core::config::MAX_SNAKES {
+        return Err(ApiError::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "Можно добавить до 29 соперников.",
+        ));
+    }
+    create_session(&sessions, level.scenario(body.opponents)?, &body.source)
 }
 
 pub(super) fn create_session(

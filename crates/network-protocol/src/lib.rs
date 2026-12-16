@@ -99,6 +99,16 @@ pub struct SnakeView {
     pub steps_alive: u64,
     pub alive: bool,
     pub death_reason: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub energy: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deaths: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub respawns: Option<u32>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub retained: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub waiting_respawn: bool,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]

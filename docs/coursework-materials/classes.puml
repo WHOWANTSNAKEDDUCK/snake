@@ -1,0 +1,71 @@
+@startuml
+skinparam defaultFontName Arial
+hide empty members
+class AdminStore <<struct>> {
+  +open(...)
+  +with_public_origin(...)
+  +run_contests()
+}
+class Competition <<struct>> {
+  id: i64
+  code: String
+  title: String
+  players: usize
+  status: String
+  rounds: Vec<Round>
+}
+class Round <<struct>> {
+  level_id: i64
+  writing_seconds: u32
+  title: String
+}
+class LevelDraft <<struct>> {
+  width: u16
+  height: u16
+  players: usize
+  seed: u32
+  +config(): Result<ArenaConfig, String>
+  +features(): Features
+}
+class Event <<struct>> {
+  id: i64
+  phase: String
+  ordinal: i64
+  deadline_ms: Option<i64>
+}
+class Draft <<struct>> {
+  revision: i64
+  source: Option<String>
+  saved_ms: Option<i64>
+  ready: bool
+  error: Option<String>
+}
+class Active <<struct>> {
+  arena: Arena
+  ids: BTreeMap<SnakeId, i64>
+  interpreters: BTreeMap<SnakeId, Interpreter>
+}
+class Row <<struct>> {
+  name: String
+  place: Option<i64>
+  score: u32
+  food: u32
+  tournament_points: Option<f64>
+}
+class Arena <<struct>>
+class Interpreter <<struct>>
+Competition *-- "0..*" Round : rounds
+Round ..> LevelDraft : level_id и снимок в SQLite
+Event ..> Competition : общая запись соревнования
+Event ..> LevelDraft : db::level
+AdminStore ..> Competition : панель
+AdminStore ..> Draft : данные участника
+AdminStore ..> Active : цикл матчей
+Active *-- "1" Arena
+Active *-- "1..*" Interpreter
+Row ..> Event : выборка по раунду
+note bottom of Draft
+  Идентичность участника хранится в contestants.
+  Черновик привязан к тройке ключей в SQLite.
+end note
+@enduml

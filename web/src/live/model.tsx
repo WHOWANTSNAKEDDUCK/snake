@@ -4,11 +4,11 @@ import { requestJson, RequestError, type Board, type LevelDetail, type Point, ty
 export type Phase = "draft" | "lobby" | "writing" | "frozen" | "countdown" | "match" | "results" | "finished";
 export type Draft = { revision: number; source: string | null; saved_ms: number | null; ready: boolean; error: string | null };
 export type Player = { id: number; name: string; connected: boolean; ready: boolean; status: string; saved_ms: number | null };
-export type ResultRow = { contestant_id: number; name: string; place: number | null; score: number; length: number; food: number; steps: number; reason: string; algorithm_error: boolean; winner: boolean };
+export type ResultRow = { contestant_id: number; name: string; place: number | null; score: number; length: number; food: number; steps: number; reason: string; algorithm_error: boolean; winner: boolean; tournament_points?: number | null; details?: { mode: string; initial_length: number; max_length: number; deaths: number; respawns: number; occupied_cells: number | null } | null };
 export type Snapshot = {
   event: { id: number; code: string; title: string; description: string; players: number; phase: Phase; ordinal: number; round_count: number;
     deadline_ms: number | null; paused_ms: number | null; interrupted: boolean };
-  round: { title: string; description: string; seconds: number; hz: number; goal: Point | null } | null;
+  round: { title: string; description: string; seconds: number; hz: number; mode?: string; max_steps?: number; goal: Point | null } | null;
   participants: Player[]; ready: number; me: number | null; draft: Draft | null; own_error: string | null;
   arena: Board | null; results: ResultRow[]; totals: { name: string; points: number; place: number }[]; server_ms: number; join_origin?: string | null;
 };

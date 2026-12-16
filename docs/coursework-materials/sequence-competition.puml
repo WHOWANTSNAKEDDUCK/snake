@@ -1,0 +1,31 @@
+@startuml
+skinparam defaultFontName Arial
+actor "Преподаватель" as Teacher
+participant "Браузер участника" as Student
+participant "Axum / live" as API
+participant "matches::tick" as Loop
+participant "snake-dsl / arena-core" as Game
+database SQLite as DB
+participant "Проектор" as Projector
+Teacher -> API : POST /api/admin/live/{id} — start
+API -> DB : db::control — writing и deadline_ms
+loop До срока
+  Student -> API : PUT /api/contest/{id}/draft
+  API -> DB : db::save — проверить срок и ревизию
+end
+alt Стоп преподавателя
+  Teacher -> API : POST /api/admin/live/{id} — stop
+  API -> DB : db::freeze
+else Срок истёк
+  Loop -> DB : db::freeze
+end
+Loop -> DB : Проверка снимков программ и countdown
+Loop -> Game : Подготовка арены и интерпретаторов
+loop Пока матч активен
+  Loop -> Game : step_arena
+  API --> Projector : JSON-кадры через WebSocket
+end
+Loop -> DB : persist — места, баллы, phase=results
+API -> DB : rows и totals
+API --> Projector : Итоговый снимок
+@enduml

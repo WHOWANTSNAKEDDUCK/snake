@@ -1,0 +1,21 @@
+@startuml
+skinparam defaultFontName Arial
+actor "Участник" as Student
+participant "Join / Participant" as Web
+participant "Axum / admin::live" as API
+database SQLite as DB
+Student -> Web : Код и псевдоним
+Web -> API : POST /api/contest/join
+API -> DB : db::join — фаза, вместимость, имя
+DB --> API : ID соревнования, UUID доступа
+API --> Web : JSON с ID + cookie
+Web -> API : GET /api/contest/{id}/state
+Web -> API : WebSocket /api/contest/{id}/ws
+API -> DB : db::member
+API --> Web : Снимок для участника
+... Преподаватель запускает раунд ...
+API --> Web : Снимок в фазе writing
+Web -> API : GET /api/contest/{id}/work
+API -> DB : db::level — снимок уровня
+API --> Web : Условие, команды и начальная арена
+@enduml

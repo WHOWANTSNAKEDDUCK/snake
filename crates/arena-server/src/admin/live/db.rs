@@ -162,6 +162,24 @@ fn arm(tx: &Transaction<'_>, e: &Event, ordinal: i64) -> Result<()> {
     Ok(())
 }
 
+pub(in crate::admin) fn open_lobby(db: &Connection, id: i64) -> Result<()> {
+    let open: i64 = db.query_row(
+        "SELECT COUNT(*) FROM live_events WHERE phase<>'finished'",
+        [],
+        |r| r.get(0),
+    )?;
+    if open >= 4 {
+        return Err(Error::unavailable_with(
+            "Достигнут лимит в четыре открытых соревнования. Заверши одно из них и попробуй снова.",
+        ));
+    }
+    db.execute(
+        "INSERT INTO live_events(competition_id,phase) VALUES(?1,'lobby')",
+        [id],
+    )?;
+    Ok(())
+}
+
 pub fn control(db: &mut Connection, id: i64, command: Command) -> Result<()> {
     let tx = transaction(db)?;
     let e = event(&tx, id)?;
@@ -199,20 +217,7 @@ pub fn control(db: &mut Connection, id: i64, command: Command) -> Result<()> {
                     "Сначала отметь соревнование как готовое и добавь раунды.",
                 ));
             }
-            let open: i64 = tx.query_row(
-                "SELECT COUNT(*) FROM live_events WHERE phase<>'finished'",
-                [],
-                |r| r.get(0),
-            )?;
-            if open >= 4 {
-                return Err(Error::unavailable_with(
-                    "Одновременно допускается четыре открытых соревнования.",
-                ));
-            }
-            tx.execute(
-                "INSERT INTO live_events(competition_id,phase) VALUES(?1,'lobby')",
-                [id],
-            )?;
+            open_lobby(&tx, id)?;
         }
         (Command::Start, "lobby") => {
             if !tx.query_row(

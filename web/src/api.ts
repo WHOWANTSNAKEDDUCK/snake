@@ -3,7 +3,7 @@ export type Board = {
   width: number; height: number; tick: number;
   obstacles: Point[]; food: Point[];
   winner?: number | null;
-  snakes: { id: number; name: string; segments: Point[]; direction: "up" | "right" | "down" | "left"; score: number; food_eaten: number; alive: boolean }[];
+  snakes: { id: number; name: string; segments: Point[]; direction: "up" | "right" | "down" | "left"; score: number; food_eaten: number; alive: boolean; steps_alive?: number; energy?: number; deaths?: number; respawns?: number; death_reason?: string | null; retained?: boolean; waiting_respawn?: boolean }[];
 };
 export type Level = { id: string; title: string; difficulty: string; description: string; criterion: string; max_steps: number; starter: string };
 export type Command = { category: string; name: string; description: string; example: string; fragment: boolean };
@@ -52,6 +52,7 @@ export const api = {
   levels: () => request<Level[]>("/levels"),
   level: (id: string) => request<LevelDetail>("/levels/" + id),
   check: (id: string, source: string) => request<{ valid: true }>(`/levels/${id}/check`, "POST", source),
+  opponents: () => request<[string, string][]>("/opponents"),
   create: (id: string, source: string) => request<Session>(`/levels/${id}/sessions`, "POST", source),
   current: (id: string) => request<Session>(`/sessions/${id}`),
   step: (id: string) => request<Session>(`/sessions/${id}/step`, "POST"),

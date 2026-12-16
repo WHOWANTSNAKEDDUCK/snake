@@ -99,7 +99,7 @@ export function History({ onChange }: { onChange: () => void }) {
           {person.has_source && <button disabled={busy} onClick={() => void act(async () => {
             setSource(await adminRequest<Source>(`/history/${active!.id}/rounds/${current.ordinal}/source/${person.id}`));
           })}>Зафиксированный исходник</button>}</div>)}
-        {source && <div className="frozen-source"><div className="action-row"><h2>{source.name} · версия {source.revision ?? "—"}</h2><button onClick={() => setSource(undefined)}>Закрыть</button></div>
+        {source && <div className="frozen-source"><div className="action-row"><h2>Алгоритм участника · {source.name}</h2><button onClick={() => setSource(undefined)}>Закрыть</button></div>
           {source.error && <p className="live-error">{source.error}</p>}<pre className="view-source">{source.source ?? "Решение отсутствует."}</pre></div>}
       </section>}
     </>}

@@ -35,10 +35,14 @@ export function Conduct({ id, close }: { id: number; close: () => void }) {
       <div className="panel conduct-status">
         <div><small>Код подключения</small><code>{snapshot.event.code}</code></div>
         <div><small>Подключено</small><strong>{snapshot.participants.filter(person => person.connected).length} / {snapshot.event.players}</strong></div>
-        <div><small>Готовые решения</small><strong>{snapshot.ready} / {snapshot.participants.length}</strong></div>
+        {phase !== "lobby" && <div><small>Сдали решение</small><strong>{snapshot.ready} / {snapshot.participants.length}</strong></div>}
         {(phase === "writing" || phase === "countdown") && <div><small>{snapshot.event.paused_ms === null ? "Осталось времени" : "Пауза"}</small><Clock snapshot={snapshot} received={received} /></div>}
       </div>
       {snapshot.round && <div className="conduct-round"><h2><Flag size={17} /> {snapshot.round.title}</h2><p>{snapshot.round.description}</p></div>}
+      {phase === "lobby" && <div className="panel lobby-instructions">
+        <p>Поделись ссылкой или кодом с участниками.</p>
+        <a className="link-button" href={"/join/" + encodeURIComponent(snapshot.event.code)} target="_blank" rel="noreferrer">Открыть вход участника</a>
+      </div>}
       <div className="action-row conduct-controls">
         {phase === "draft" && <button className="admin-primary" disabled={busy} onClick={() => act("open")}><Flag size={17} /> Открыть подключение</button>}
         {phase === "lobby" && <button className="admin-primary" disabled={busy || !snapshot.participants.length} onClick={() => act("start")}><Play size={17} /> Запустить первый раунд</button>}
@@ -66,7 +70,7 @@ export function Conduct({ id, close }: { id: number; close: () => void }) {
         {visible.length === 0 && <p className="empty-text">{snapshot.participants.length ? "Нет участников с таким статусом." : "Участников пока нет."}</p>}
         {visible.map(person => <div key={person.id} className="resource-row">
           <div><strong>{person.name}</strong><small>{person.connected ? "В сети" : "Не в сети"} · {playerStatus[person.status] ?? person.status}
-            {person.saved_ms && " · " + new Date(person.saved_ms).toLocaleTimeString("ru")}</small></div>
+            </small></div>
           <div className="action-row">
             {snapshot.event.ordinal >= 0 && <button onClick={() => {
               const ordinal = snapshot.event.ordinal;

@@ -40,6 +40,7 @@ export function MapEditor({ draft, change }: { draft: Draft; change: (data: Part
       y: Math.floor((event.clientY - bounds.top) * draft.height / bounds.height) };
   }
   function paint(current: Draft, cell: Point): Draft {
+    if ((tool === "goal" && current.competition) || (tool === "food" && current.competition?.mode === "territory")) return current;
     const same = (other: Point) => key(other) === key(cell);
     if (tool === "start") {
       const index = current.starts[slot] ? slot : current.starts.findIndex(start => same(start.cell));
@@ -154,7 +155,7 @@ export function MapEditor({ draft, change }: { draft: Draft; change: (data: Part
   return <section className="panel map-panel">
     <div className="panel-heading"><h2>Карта уровня</h2><span className="file-name">{draft.width} × {draft.height}</span></div>
     <div className="map-inner">
-      <div className="map-tools" aria-label="Инструменты карты">{tools.map(item =>
+      <div className="map-tools" aria-label="Инструменты карты">{tools.filter(item => !(draft.competition && item.id === "goal") && !(draft.competition?.mode === "territory" && item.id === "food")).map(item =>
         <button type="button" key={item.id} aria-pressed={tool === item.id} onClick={() => setTool(item.id)}>
           {item.id === "goal" ? <Flag size={14} /> : item.id === "erase" ? <Eraser size={14} /> : <i className={"tool-dot " + item.id} />}{item.title}
         </button>)}</div>

@@ -1,5 +1,6 @@
+import { Brand } from "../Brand";
 import { useEffect, useRef, useState } from "react";
-import { BookOpen, Flag, LayoutDashboard, LogOut, Map, Plus, Sprout } from "lucide-react";
+import { BookOpen, Flag, LayoutDashboard, LogOut, Map, Plus } from "lucide-react";
 import { RequestError } from "../api";
 import { CompetitionForm } from "./CompetitionForm";
 import { Conduct } from "../live/Conduct";
@@ -39,7 +40,7 @@ export default function Admin() {
   if (authorized) return <Dashboard onLogout={() => { setPassword(""); setAuthorized(false); }} />;
   return <main className="admin-login">
     <div className="panel login-panel">
-      <div className="brand"><span className="brand-icon"><Sprout size={19} /></span>Алгоритм<span className="brand-accent">.Арена</span></div>
+      <Brand />
       <h1>Панель преподавателя</h1>
       <form className="admin-fields" onSubmit={event => {
         event.preventDefault(); setBusy(true); setError("");
@@ -63,7 +64,6 @@ function Dashboard({ onLogout }: { onLogout: () => void }) {
   });
   const [page, setPage] = useState<Page>(conduct ? "competitions" : "overview");
   const [levels, setLevels] = useState<SavedLevel[]>([]);
-  const [templates, setTemplates] = useState<Draft[]>([]);
   const [competitions, setCompetitions] = useState<Competition[]>([]);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -72,14 +72,16 @@ function Dashboard({ onLogout }: { onLogout: () => void }) {
   const [busy, setBusy] = useState(false);
   const [form, setForm] = useState<{ draft: Draft; id?: number; key: number }>(() => ({ draft: blankLevel(), key: 0 }));
   const sequence = useRef(0);
-  const [competitionForm, setCompetitionForm] = useState<{ original?: Competition }>();
+  const [competitionForm, setCompetitionForm] = useState<{ original?: Competition; levelId?: number }>();
+  const templates = levels.filter(level => level.template_key);
+  const customLevels = levels.filter(level => !level.template_key);
 
   useEffect(() => {
     let active = true;
-    Promise.all([adminRequest<SavedLevel[]>("/levels"), adminRequest<Draft[]>("/templates"), adminRequest<Competition[]>("/competitions")])
-      .then(([saved, examples, events]) => {
+    Promise.all([adminRequest<SavedLevel[]>("/levels"), adminRequest<Competition[]>("/competitions")])
+      .then(([saved, events]) => {
         if (!active) return;
-        setLevels(saved); setTemplates(examples); setCompetitions(events); setError("");
+        setLevels(saved); setCompetitions(events); setError("");
       }).catch(failure => { if (active) setError(failure.message); })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
@@ -95,9 +97,26 @@ function Dashboard({ onLogout }: { onLogout: () => void }) {
     navigate("constructor");
   }
   function upsert(level: SavedLevel) {
-    setLevels(all => [level, ...all.filter(item => item.id !== level.id)].sort((a, b) => b.id - a.id));
-    const { id, ...draft } = level;
+    setLevels(all => [level, ...all.filter(item => item.id !== level.id)]);
+    const { id, template_key: _templateKey, ...draft } = level;
     setForm(value => ({ ...value, id, draft }));
+  }
+  function showConduct(id: number) {
+    history.replaceState(null, "", "/admin/live/" + id);
+    setPage("competitions");
+    setConduct(id);
+  }
+  function newCompetition(levelId?: number) {
+    navigate("competitions");
+    setCompetitionForm({ levelId });
+  }
+  function quickCompetition() {
+    void perform(async () => {
+      const event = await adminRequest<Competition>("/competitions/quick", "POST");
+      saveCompetition(event);
+      setNotice("Подключение открыто.");
+      showConduct(event.id);
+    });
   }
   function saveCompetition(value: Competition) {
     setCompetitions(all => [value, ...all.filter(item => item.id !== value.id)].sort((a, b) => b.id - a.id));
@@ -113,7 +132,7 @@ function Dashboard({ onLogout }: { onLogout: () => void }) {
 
   return <div className="admin-app">
     <aside className="admin-sidebar">
-      <a href="/admin" className="brand"><span className="brand-icon"><Sprout size={19} /></span>Алгоритм<span className="brand-accent">.Арена</span></a>
+      <Brand href="/admin" />
       <div className="sidebar-caption">Панель преподавателя</div>
       <nav aria-label="Административная панель">
         {navigation.map(({ page: target, label, Icon }) => <button key={target} className={page === target ? "is-current" : ""}
@@ -127,49 +146,67 @@ function Dashboard({ onLogout }: { onLogout: () => void }) {
       {notice && <p className="admin-success" role="status">{notice}</p>}
       {loading ? <p role="status">Загружаем данные…</p> : <>
         {page === "overview" && <>
-          <div className="section-lead"><div><h1>Обзор</h1><p>Подготовь уровни и собери из них раунды соревнования.</p></div></div>
+          <div className="section-lead"><div><h1>Обзор</h1></div></div>
           <div className="overview-grid">
-            <section className="panel overview-card"><Map size={22} /><h2>Уровни</h2><strong>{levels.length}</strong><button onClick={() => openLevel()}><Plus size={16} /> Создать уровень</button></section>
-            <section className="panel overview-card"><Flag size={22} /><h2>Соревнования</h2><strong>{competitions.filter(item => item.status !== "archived").length}</strong>
-              <button onClick={() => { navigate("competitions"); setCompetitionForm({}); }}><Plus size={16} /> Создать соревнование</button></section>
+            <section className="panel overview-card">
+              <h2><Flag size={19} /> Соревнования</h2>
+              <strong>{competitions.filter(item => item.status !== "archived").length}</strong>
+              <div className="action-row">
+                <button className="admin-primary" onClick={() => newCompetition()}><Plus size={16} /> Создать соревнование</button>
+                <button disabled={busy} onClick={quickCompetition}>Открыть пробное соревнование</button>
+              </div>
+            </section>
+            <section className="panel overview-card">
+              <h2><Map size={19} /> Уровни</h2>
+              <strong>{templates.length} готовых</strong>
+              <div className="action-row">
+                <button onClick={() => navigate("library")}>Открыть библиотеку</button>
+                <button onClick={() => openLevel()}><Plus size={16} /> Создать уровень</button>
+              </div>
+            </section>
           </div>
         </>}
         {page === "constructor" && <LevelForm key={form.key} initial={form.draft} id={form.id} onSaved={upsert} />}
         {page === "history" && <History onChange={() => { void adminRequest<Competition[]>("/competitions").then(setCompetitions).catch(error=>setError(error.message)); }} />}
         {page === "library" && <>
-          <div className="section-lead"><div><h1>Библиотека уровней</h1><p>Сохранённые карты и готовые шаблоны для копирования.</p></div>
+          <div className="section-lead"><div><h1>Библиотека уровней</h1><p>Выбери готовую карту для раунда или сделай редактируемую копию.</p></div>
             <button className="admin-primary" onClick={() => openLevel()}><Plus size={17} /> Создать уровень</button></div>
           <section className="panel resource-list"><div className="panel-heading"><h2>Мои уровни</h2></div>
-            {!levels.length && <p className="empty-text">Сохранённых уровней пока нет.</p>}
-            {levels.map(level => <div className="resource-row" key={level.id}><div>
+            {!customLevels.length && <p className="empty-text">Сохранённых уровней пока нет.</p>}
+            {customLevels.map(level => <div className="resource-row" key={level.id}><div>
               <strong>{level.title}</strong><small>{difficulties[level.difficulty]} · {level.width} × {level.height} · участников: {level.players}</small>
             </div><div className="action-row"><button disabled={busy} onClick={() => void perform(async () => {
-              const { id, ...draft } = await adminRequest<SavedLevel>("/levels/" + level.id);
+              const { id, template_key: _templateKey, ...draft } = await adminRequest<SavedLevel>("/levels/" + level.id);
               openLevel(draft, id);
             })}>Открыть</button><button disabled={busy} onClick={() => {
               if (!window.confirm(`Удалить уровень «${level.title}»?`)) return;
               void perform(async () => { await adminRequest("/levels/" + level.id, "DELETE"); setLevels(all => all.filter(item => item.id !== level.id)); setNotice("Уровень удалён."); });
             }}>Удалить</button></div></div>)}
           </section>
-          <section className="panel resource-list"><div className="panel-heading"><h2>Шаблоны</h2></div>
-            {templates.map(template => <div className="resource-row" key={template.title}><div><strong>{template.title}</strong>
-              <small>{difficulties[template.difficulty]} · {template.description}</small></div>
-              <button onClick={() => openLevel({ ...template, title: template.title + " — копия" })}>Создать копию</button>
+          <section className="panel resource-list"><div className="panel-heading"><h2>Готовые уровни</h2><span>{templates.length}</span></div>
+            {templates.map(({ id, template_key: _templateKey, ...template }) => <div className="resource-row" key={id}><div><strong>{template.title}</strong>
+              <small>{difficulties[template.difficulty]} · до {template.players} чел.</small><small>{template.description}</small></div>
+              <div className="action-row"><button onClick={() => newCompetition(id)}>Использовать</button>
+                <button onClick={() => openLevel({ ...template, title: template.title + " — копия" })}>Создать копию</button></div>
             </div>)}
           </section>
         </>}
         {page === "competitions" && (conduct !== null
           ? <Conduct id={conduct} close={() => navigate("competitions")} />
           : competitionForm
-          ? <CompetitionForm levels={levels} original={competitionForm.original} saved={saveCompetition} cancel={() => setCompetitionForm(undefined)} />
+          ? <CompetitionForm levels={levels} original={competitionForm.original} levelId={competitionForm.levelId} saved={value => {
+            saveCompetition(value);
+            if (!competitionForm.original && value.status === "ready") showConduct(value.id);
+          }} cancel={() => setCompetitionForm(undefined)} />
           : <>
-            <div className="section-lead"><div><h1>Соревнования</h1><p>Уровни, порядок раундов и время на решение.</p></div>
-              <div className="action-row"><button disabled={busy} onClick={() => void perform(async () => {
+            <div className="section-lead"><div><h1>Соревнования</h1></div>
+              <div className="action-row"><button disabled={busy} onClick={quickCompetition}>Открыть пробное соревнование</button>
+              <button disabled={busy} onClick={() => void perform(async () => {
                 const demo=await adminRequest<Competition>("/competitions/demo","POST");
-                saveCompetition(demo);setLevels(await adminRequest<SavedLevel[]>("/levels"));
+                saveCompetition(demo);
                 setNotice("Демонстрационное соревнование из трёх уровней готово.");
-              })}>Создать демо из трёх раундов</button>
-              <button className="admin-primary" onClick={() => { setNotice(""); setCompetitionForm({}); }}><Plus size={17} /> Создать соревнование</button></div></div>
+              })}>Создать демонстрацию</button>
+              <button className="admin-primary" onClick={() => newCompetition()}><Plus size={17} /> Создать соревнование</button></div></div>
             <section className="panel resource-list">
               <div className="panel-heading resource-head"><h2>Название</h2><span>Код и статус</span><span>Действия</span></div>
               {!competitions.length && <p className="empty-text">Соревнований пока нет. Создай первое и добавь уровень из библиотеки.</p>}
@@ -177,7 +214,7 @@ function Dashboard({ onLogout }: { onLogout: () => void }) {
                 <div><strong>{event.title}</strong><small>Раундов: {event.rounds.length} · участников: {event.players}</small></div>
                 <div className="event-status"><code>{event.code}</code><span className={"pill " + (event.status === "ready" ? "active" : "")}>{statusLabels[event.status]}</span></div>
                 <div className="action-row">
-                  <button onClick={() => { history.replaceState(null, "", "/admin/live/" + event.id); setConduct(event.id); }}>Проведение</button>
+                  <button onClick={() => showConduct(event.id)}>Проведение</button>
                   {event.status !== "archived" && <button onClick={() => setCompetitionForm({ original: event })}>Редактировать</button>}
                   <button disabled={busy} onClick={() => void perform(async () => saveCompetition(await adminRequest<Competition>(`/competitions/${event.id}/duplicate`, "POST")))}>Дублировать</button>
                   {event.status !== "archived" && <button disabled={busy} onClick={() => {

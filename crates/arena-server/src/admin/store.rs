@@ -31,7 +31,7 @@ pub(super) fn open(
         0 => {
             tx.execute_batch(include_str!("001.sql"))?;
         }
-        1..=3 => {}
+        1..=5 => {}
         _ => return Err(Error::invalid("Версия базы новее версии сервера.")),
     }
     if version < 2 {
@@ -50,6 +50,28 @@ pub(super) fn open(
             ));
         }
         tx.pragma_update(None, "user_version", 3)?;
+    }
+    if version < 4 {
+        tx.execute_batch(include_str!("004.sql"))?;
+        for (key, level) in super::levels::catalog() {
+            level.config().map_err(Error::invalid)?;
+            tx.execute(
+                "INSERT INTO levels (definition, template_key) VALUES (?1, ?2)",
+                params![serde_json::to_string(&level)?, key],
+            )?;
+        }
+        tx.pragma_update(None, "user_version", 4)?;
+    }
+    if version < 5 {
+        tx.execute_batch(include_str!("005.sql"))?;
+        for (key, level) in super::levels::competition_catalog() {
+            level.config().map_err(Error::invalid)?;
+            tx.execute(
+                "INSERT INTO levels (definition, template_key) VALUES (?1, ?2)",
+                params![serde_json::to_string(&level)?, key],
+            )?;
+        }
+        tx.pragma_update(None, "user_version", 5)?;
     }
     tx.execute("UPDATE live_events SET phase='results', interrupted=1, deadline_ms=NULL WHERE phase='match'", [])?;
     if let Some(password) = initial_password
@@ -86,17 +108,25 @@ pub(super) fn password_hash(db: &Connection) -> Result<Option<String>> {
 #[derive(Serialize)]
 pub(super) struct SavedLevel {
     id: i64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    template_key: Option<String>,
     #[serde(flatten)]
     definition: LevelDraft,
 }
 
 pub(super) fn list_levels(db: &Connection) -> Result<Vec<SavedLevel>> {
-    let mut statement = db.prepare("SELECT id, definition FROM levels ORDER BY id DESC")?;
-    let rows = statement.query_map([], |row| Ok((row.get(0)?, row.get::<_, String>(1)?)))?;
+    let mut statement = db.prepare(
+        "SELECT id, definition, template_key FROM levels
+         ORDER BY template_key IS NOT NULL, CASE WHEN template_key IS NULL THEN -id ELSE id END",
+    )?;
+    let rows = statement.query_map([], |row| {
+        Ok((row.get(0)?, row.get::<_, String>(1)?, row.get(2)?))
+    })?;
     rows.map(|row| {
-        let (id, json) = row?;
+        let (id, json, template_key) = row?;
         Ok(SavedLevel {
             id,
+            template_key,
             definition: serde_json::from_str(&json)?,
         })
     })
@@ -104,14 +134,17 @@ pub(super) fn list_levels(db: &Connection) -> Result<Vec<SavedLevel>> {
 }
 
 pub(super) fn get_level(db: &Connection, id: i64) -> Result<SavedLevel> {
-    let json: String = db
-        .query_row("SELECT definition FROM levels WHERE id=?1", [id], |row| {
-            row.get(0)
-        })
+    let (json, template_key): (String, Option<String>) = db
+        .query_row(
+            "SELECT definition, template_key FROM levels WHERE id=?1",
+            [id],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
         .optional()?
         .ok_or_else(|| Error::missing("Уровень не найден."))?;
     Ok(SavedLevel {
         id,
+        template_key,
         definition: serde_json::from_str(&json)?,
     })
 }
@@ -124,23 +157,35 @@ pub(super) fn save_level(
     definition.config().map_err(Error::invalid)?;
     let json = serde_json::to_string(&definition)?;
     let id = if let Some(id) = id {
-        if db.execute(
+        editable_level(db, id)?;
+        db.execute(
             "UPDATE levels SET definition=?1 WHERE id=?2",
             params![json, id],
-        )? == 0
-        {
-            return Err(Error::missing("Уровень не найден."));
-        }
+        )?;
         id
     } else {
         db.execute("INSERT INTO levels (definition) VALUES (?1)", [json])?;
         db.last_insert_rowid()
     };
-    Ok(SavedLevel { id, definition })
+    Ok(SavedLevel {
+        id,
+        template_key: None,
+        definition,
+    })
+}
+
+fn editable_level(db: &Connection, id: i64) -> Result<()> {
+    if get_level(db, id)?.template_key.is_some() {
+        return Err(Error::conflict(
+            "Встроенный уровень можно редактировать только в копии.",
+        ));
+    }
+    Ok(())
 }
 
 pub(super) fn delete_level(db: &mut Connection, id: i64) -> Result<()> {
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    editable_level(&tx, id)?;
     if tx.query_row(
         "SELECT EXISTS(SELECT 1 FROM rounds WHERE level_id=?1)",
         [id],
@@ -150,9 +195,7 @@ pub(super) fn delete_level(db: &mut Connection, id: i64) -> Result<()> {
             "Уровень используется в соревновании и не может быть удалён.",
         ));
     }
-    if tx.execute("DELETE FROM levels WHERE id=?1", [id])? == 0 {
-        return Err(Error::missing("Уровень не найден."));
-    }
+    tx.execute("DELETE FROM levels WHERE id=?1", [id])?;
     tx.commit()?;
     Ok(())
 }
@@ -263,6 +306,13 @@ pub(super) fn save_competition(
     id: Option<i64>,
     data: CompetitionInput,
 ) -> Result<Competition> {
+    let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let id = write_competition(&tx, id, data)?;
+    tx.commit()?;
+    get_competition(db, id)
+}
+
+fn write_competition(db: &Connection, id: Option<i64>, data: CompetitionInput) -> Result<i64> {
     let title = data.title.trim();
     if !(1..=80).contains(&title.chars().count())
         || data.description.chars().count() > 3000
@@ -279,14 +329,13 @@ pub(super) fn save_competition(
         ));
     }
     let status = if data.ready { "ready" } else { "draft" };
-    let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let id = if let Some(id) = id {
-        if get_competition(&tx, id)?.status == "archived" {
+        if get_competition(db, id)?.status == "archived" {
             return Err(Error::conflict(
                 "Архивное соревнование можно только скопировать.",
             ));
         }
-        if tx.query_row(
+        if db.query_row(
             "SELECT EXISTS(SELECT 1 FROM live_events WHERE competition_id=?1)",
             [id],
             |row| row.get::<_, bool>(0),
@@ -295,26 +344,32 @@ pub(super) fn save_competition(
                 "Соревнование открыто. Его раунды и настройки зафиксированы.",
             ));
         }
-        tx.execute(
+        db.execute(
             "UPDATE competitions SET title=?1, description=?2, players=?3, status=?4 WHERE id=?5",
             params![title, data.description, data.players as u8, status, id],
         )?;
-        tx.execute("DELETE FROM rounds WHERE competition_id=?1", [id])?;
+        db.execute("DELETE FROM rounds WHERE competition_id=?1", [id])?;
         id
     } else {
-        insert_competition(&tx, title, &data.description, data.players, status)?
+        insert_competition(db, title, &data.description, data.players, status)?
     };
     for (ordinal, round) in data.rounds.iter().enumerate() {
-        let level = get_level(&tx, round.level_id)?.definition;
-        if (data.ready && data.players > level.players)
-            || !(10..=7200).contains(&round.writing_seconds)
-        {
+        let level = get_level(db, round.level_id)?.definition;
+        if data.ready && data.players > level.players {
             return Err(Error::invalid(format!(
-                "Раунд {}. Проверь вместимость уровня и время (10–7200 секунд).",
+                "Раунд {} «{}» вмещает до {} участников. Уменьши число участников или выбери другую карту.",
+                ordinal + 1,
+                level.title,
+                level.players
+            )));
+        }
+        if !(10..=7200).contains(&round.writing_seconds) {
+            return Err(Error::invalid(format!(
+                "Раунд {}. Укажи время от 10 секунд до 120 минут.",
                 ordinal + 1
             )));
         }
-        tx.execute(
+        db.execute(
             "INSERT INTO rounds VALUES (?1,?2,?3,?4,?5)",
             params![
                 id,
@@ -325,8 +380,7 @@ pub(super) fn save_competition(
             ],
         )?;
     }
-    tx.commit()?;
-    get_competition(db, id)
+    Ok(id)
 }
 
 pub(super) fn duplicate(db: &mut Connection, id: i64) -> Result<Competition> {
@@ -364,29 +418,49 @@ pub(super) fn archive(db: &Connection, id: i64) -> Result<Competition> {
 }
 
 pub(super) fn create_demo(db: &mut Connection) -> Result<Competition> {
+    let rounds = super::levels::DEMO_KEYS
+        .into_iter()
+        .map(|key| preset_round(db, key, None))
+        .collect::<Result<Vec<_>>>()?;
+    save_competition(
+        db,
+        None,
+        CompetitionInput {
+            title: "Демо · Школьный кубок".into(),
+            description: "Три раунда с постепенным усложнением.".into(),
+            players: 4,
+            ready: true,
+            rounds,
+        },
+    )
+}
+
+fn preset_round(db: &Connection, key: &str, duration: Option<u32>) -> Result<RoundInput> {
+    let level_id = db.query_row("SELECT id FROM levels WHERE template_key=?1", [key], |r| {
+        r.get(0)
+    })?;
+    let level = get_level(db, level_id)?.definition;
+    Ok(RoundInput {
+        level_id,
+        writing_seconds: duration.unwrap_or(level.writing_seconds),
+    })
+}
+
+pub(super) fn quick_competition(db: &mut Connection) -> Result<Competition> {
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    let id = insert_competition(
+    let round = preset_round(&tx, "parallel-4", Some(60))?;
+    let id = write_competition(
         &tx,
-        "Демо · Школьный кубок",
-        "Три раунда с постепенным усложнением.",
-        4,
-        "ready",
+        None,
+        CompetitionInput {
+            title: "Пробное соревнование".into(),
+            description: "Один раунд для знакомства с платформой.".into(),
+            players: 4,
+            ready: true,
+            rounds: vec![round],
+        },
     )?;
-    for (ordinal, level) in super::levels::demo_levels().into_iter().enumerate() {
-        level.config().map_err(Error::invalid)?;
-        let json = serde_json::to_string(&level)?;
-        tx.execute("INSERT INTO levels(definition) VALUES(?1)", [&json])?;
-        tx.execute(
-            "INSERT INTO rounds VALUES(?1,?2,?3,?4,?5)",
-            params![
-                id,
-                ordinal as i64,
-                tx.last_insert_rowid(),
-                level.writing_seconds,
-                json
-            ],
-        )?;
-    }
+    super::live::open_lobby(&tx, id)?;
     tx.commit()?;
     get_competition(db, id)
 }

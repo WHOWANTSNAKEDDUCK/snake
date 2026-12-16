@@ -7,7 +7,7 @@ use arena_core::{
 
 use crate::{
     Diagnostic, ErrorKind, Location, Program,
-    parser::{Cell, Op},
+    parser::{Cell, Comparison, Op},
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -68,15 +68,27 @@ impl Interpreter {
 
     /// Принимает решение по одному наблюдению и останавливается после команды движения.
     pub fn decide(&mut self, observation: &BotObservation) -> Result<Direction, Diagnostic> {
-        self.decide_from(&observation.own_snake, |position| {
-            observation.cell_at(position)
-        })
+        self.decide_from(
+            &observation.own_snake,
+            nearest_food(observation.own_snake.head, &observation.food),
+            observation.energy,
+            |position| observation.cell_at(position),
+            |position| {
+                observation.other_snakes.iter().any(|snake| {
+                    snake.status == SnakeStatus::Alive
+                        && head_targets(snake).any(|target| target == position)
+                })
+            },
+        )
     }
 
     fn decide_from(
         &mut self,
         snake: &SnakeSnapshot,
+        nearest: Option<Position>,
+        energy: Option<u32>,
         cell_at: impl Fn(Position) -> CellState,
+        rival_can_reach: impl Fn(Position) -> bool,
     ) -> Result<Direction, Diagnostic> {
         match &self.state {
             ExecutionState::Failed(error) => return Err(error.clone()),
@@ -85,6 +97,7 @@ impl Interpreter {
         }
 
         let mut neighbors = [None; 4];
+        let mut threats = [None; 4];
         for _ in 0..self.program.budget {
             let Some(&instruction) = self.program.code.get(self.pc) else {
                 self.state = ExecutionState::Finished;
@@ -118,6 +131,15 @@ impl Interpreter {
                         Cell::Wall => observed == CellState::OutOfBounds,
                         Cell::Obstacle => observed == CellState::Obstacle,
                         Cell::Food => observed == CellState::Food,
+                        Cell::Opponent => matches!(observed, CellState::OtherSnakeHead(id) | CellState::OtherSnakeBody(id) if id != snake.id),
+                        Cell::Heading => direction == snake.direction,
+                        Cell::NearestFood => nearest.is_some_and(|food| match direction {
+                            Direction::Up => food.y < snake.head.y, Direction::Down => food.y > snake.head.y,
+                            Direction::Left => food.x < snake.head.x, Direction::Right => food.x > snake.head.x,
+                        }),
+                        Cell::Danger => !matches!(observed, CellState::Empty | CellState::Food)
+                            || (snake.length > 1 && direction == snake.direction.opposite())
+                            || *threats[index].get_or_insert_with(|| snake.head.stepped(direction).is_some_and(&rival_can_reach)),
                         Cell::Snake => matches!(
                             observed,
                             CellState::OwnHead
@@ -126,6 +148,14 @@ impl Interpreter {
                                 | CellState::OtherSnakeBody(_)
                         ),
                     });
+                }
+                Op::Energy(comparison, limit) => {
+                    self.conditions
+                        .push(energy.is_some_and(|value| match comparison {
+                            Comparison::Less => value < limit,
+                            Comparison::Greater => value > limit,
+                            Comparison::Equal => value == limit,
+                        }))
                 }
                 Op::Not => {
                     let value = self
@@ -193,6 +223,25 @@ impl Interpreter {
     }
 }
 
+fn head_targets(snake: &SnakeSnapshot) -> impl Iterator<Item = Position> + '_ {
+    Direction::ALL
+        .into_iter()
+        .filter(|direction| snake.length == 1 || *direction != snake.direction.opposite())
+        .filter_map(|direction| snake.head.stepped(direction))
+}
+
+fn nearest_food(head: Position, food: &[arena_core::Food]) -> Option<Position> {
+    food.iter()
+        .map(|item| item.position)
+        .min_by_key(|position| {
+            (
+                head.x.abs_diff(position.x) + head.y.abs_diff(position.y),
+                position.y,
+                position.x,
+            )
+        })
+}
+
 /// Результат общего шага и диагностика исключённых в этом шаге участников.
 #[derive(Debug)]
 pub struct TickReport {
@@ -221,7 +270,11 @@ pub fn step_arena(
         .collect();
     snakes.sort_unstable_by_key(|snake| snake.id);
     let mut cells = HashMap::new();
-    for snake in &snakes {
+    for snake in snapshot
+        .snakes
+        .iter()
+        .filter(|snake| arena.retains_bodies() || snake.status == SnakeStatus::Alive)
+    {
         for &position in &snake.segments {
             let cell = if position == snake.head {
                 CellState::OtherSnakeHead(snake.id)
@@ -252,6 +305,15 @@ pub fn step_arena(
             CellState::OutOfBounds
         }
     };
+    let mut approaches = HashMap::<Position, (SnakeId, bool)>::new();
+    for snake in &snakes {
+        for target in head_targets(snake) {
+            approaches
+                .entry(target)
+                .and_modify(|(first, shared)| *shared |= *first != snake.id)
+                .or_insert((snake.id, false));
+        }
+    }
     let mut actions = Vec::new();
     let mut failures = BTreeMap::new();
     for snake in snakes {
@@ -264,7 +326,23 @@ pub fn step_arena(
                     "У змейки нет программы.",
                 ))
             },
-            |interpreter| interpreter.decide_from(snake, cell_at),
+            |interpreter| {
+                interpreter.decide_from(
+                    snake,
+                    nearest_food(snake.head, &snapshot.food),
+                    arena
+                        .snakes()
+                        .iter()
+                        .find(|state| state.id() == id)
+                        .and_then(|state| state.energy()),
+                    cell_at,
+                    |position| {
+                        approaches
+                            .get(&position)
+                            .is_some_and(|(first, shared)| *shared || *first != id)
+                    },
+                )
+            },
         );
         match decision {
             Ok(direction) => actions.push(BotAction {
@@ -278,5 +356,10 @@ pub fn step_arena(
     }
     let disqualified: Vec<_> = failures.keys().copied().collect();
     let step = arena.step_with_disqualified(&actions, &disqualified)?;
+    for id in &step.respawned {
+        if let Some(interpreter) = interpreters.get_mut(id) {
+            interpreter.restart();
+        }
+    }
     Ok(TickReport { step, failures })
 }

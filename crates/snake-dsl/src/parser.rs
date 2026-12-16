@@ -9,12 +9,24 @@ pub(crate) enum Cell {
     Obstacle,
     Food,
     Snake,
+    Opponent,
+    NearestFood,
+    Danger,
+    Heading,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum Comparison {
+    Less,
+    Greater,
+    Equal,
 }
 
 #[derive(Debug, Clone, Copy)]
 pub(crate) enum Op {
     Move(Direction),
     Test(Direction, Cell),
+    Energy(Comparison, u32),
     Not,
     And,
     Or,
@@ -382,7 +394,46 @@ impl<'a> Parser<'a> {
             negations.push(location);
         }
         let location = words.location();
-        let direction = match words.tokens.next().map(|token| token.word) {
+        let first = words.tokens.next().map(|token| token.word);
+        if matches!(first, Some("движусь" | "энергия")) {
+            require(
+                self.features.advanced,
+                location,
+                "условия соревновательной арены",
+            )?;
+            let op = if first == Some("движусь") {
+                let direction = words
+                    .tokens
+                    .next()
+                    .and_then(|token| movement(token.word))
+                    .ok_or_else(|| words.error("После «движусь» укажи направление."))?;
+                Op::Test(direction, Cell::Heading)
+            } else {
+                require(self.features.energy, location, "проверка энергии")?;
+                let comparison = match words.tokens.next().map(|token| token.word) {
+                    Some("меньше") => Comparison::Less,
+                    Some("больше") => Comparison::Greater,
+                    Some("равна") => Comparison::Equal,
+                    _ => {
+                        return Err(
+                            words.error("После «энергия» укажи «меньше», «больше» или «равна».")
+                        );
+                    }
+                };
+                let limit = words
+                    .tokens
+                    .next()
+                    .and_then(|token| token.word.parse().ok())
+                    .ok_or_else(|| words.error("Укажи целое неотрицательное число."))?;
+                Op::Energy(comparison, limit)
+            };
+            self.emit(op, location)?;
+            for location in negations.into_iter().rev() {
+                self.emit(Op::Not, location)?;
+            }
+            return Ok(());
+        }
+        let direction = match first {
             Some("сверху") => Direction::Up,
             Some("справа") => Direction::Right,
             Some("снизу") => Direction::Down,
@@ -402,6 +453,12 @@ impl<'a> Parser<'a> {
             Some("препятствие") => Cell::Obstacle,
             Some("еда") => Cell::Food,
             Some("змейка") => Cell::Snake,
+            Some("соперник") => Cell::Opponent,
+            Some("опасно") => Cell::Danger,
+            Some("ближайшая") => {
+                words.expect("еда")?;
+                Cell::NearestFood
+            }
             _ => {
                 return Err(Diagnostic::new(
                     ErrorKind::Syntax,
@@ -410,6 +467,13 @@ impl<'a> Parser<'a> {
                 ));
             }
         };
+        if matches!(cell, Cell::Opponent | Cell::NearestFood | Cell::Danger) {
+            require(
+                self.features.advanced,
+                location,
+                "условия соревновательной арены",
+            )?;
+        }
         self.emit(Op::Test(direction, cell), location)?;
         for location in negations.into_iter().rev() {
             self.emit(Op::Not, location)?;

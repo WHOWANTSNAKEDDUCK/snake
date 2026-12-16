@@ -131,6 +131,7 @@ fn levels_and_custom_features_are_enforced_at_preparation() {
         (
             Features {
                 logic: false,
+                energy: false,
                 ..Features::ADVANCED
             },
             "если не сверху еда\n вверх\nконец",

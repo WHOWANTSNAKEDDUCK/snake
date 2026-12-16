@@ -122,7 +122,11 @@ fn draft(revision: i64, source: &str, submit: bool) -> Value {
 #[ignore = "Нагрузочный сценарий запускается явно"]
 async fn classroom_load() {
     use std::time::Instant;
-    for count in [4usize, 8, 16, 30] {
+    for (count, mode) in [4usize, 8, 16, 30].into_iter().flat_map(|count| {
+        ["food_hunt", "survival", "territory"]
+            .into_iter()
+            .map(move |mode| (count, mode))
+    }) {
         let dir = tempfile::tempdir().unwrap();
         let (app, state) = server(&dir.path().join("arena.sqlite3"), Some(PASSWORD));
         let admin = login(&app).await;
@@ -136,6 +140,11 @@ async fn classroom_load() {
         level["ticks_per_second"] = 20.into();
         level["last_survivor"] = false.into();
         level["food"] = json!([]);
+        level["competition"] = json!({
+            "mode":mode,"length_advantage":true,"food_initial":20,"food_minimum":8,
+            "food_maximum":25,"food_period":5,"energy":(mode=="survival").then_some(25),
+            "respawn_delay":(mode=="food_hunt").then_some(3),"food_goal":null
+        });
         level["obstacles"] = json!([]);
         level["starter"] = "".into();
         level["starts"] = json!(
@@ -198,20 +207,57 @@ async fn classroom_load() {
             control(&app, &live, &admin, json!({"action":"start"})).await,
             StatusCode::NO_CONTENT
         );
-        let mut code = String::from("повторять всегда\n");
-        for direction in ["вправо", "вниз", "влево", "вверх"] {
-            code.push_str(&format!("повторить 3 раз\nповторить 80 раз\nесли справа стена\nконец\nконец\n{direction}\nконец\n"));
-        }
-        code.push_str("конец");
+        let movements = ["вправо", "вниз", "влево", "вверх"];
         let path = format!("{prefix}/draft");
-        let timings = futures_util::future::join_all(tokens.iter().map(|token| async {
-            let started = Instant::now();
-            let (status, body, _) = request(&app, "PUT", &path, token, draft(0, &code, true)).await;
-            assert_eq!(status, StatusCode::OK, "{body}");
-            assert_eq!(body["ready"], true);
-            started.elapsed().as_secs_f64() * 1000.0
-        }))
-        .await;
+        let timings =
+            futures_util::future::join_all(tokens.iter().enumerate().map(|(index, token)| {
+                let path = &path;
+                let app = &app;
+                async move {
+                    let directions = [
+                        ("справа", "вправо"),
+                        ("снизу", "вниз"),
+                        ("слева", "влево"),
+                        ("сверху", "вверх"),
+                    ];
+                    let mut code = String::from("повторять всегда\n");
+                    if index % 4 == 3 {
+                        code.push_str(movements[index % movements.len()]);
+                        code.push('\n');
+                    } else {
+                        for (n, &(side, movement)) in directions
+                            .iter()
+                            .cycle()
+                            .skip(index % 4)
+                            .take(4)
+                            .enumerate()
+                        {
+                            code.push_str(if n == 0 {
+                                "если "
+                            } else {
+                                "иначе если "
+                            });
+                            code.push_str(&format!(
+                                "{side} {}\n{movement}\n",
+                                if index % 4 == 0 {
+                                    "ближайшая еда"
+                                } else {
+                                    "свободно"
+                                }
+                            ));
+                        }
+                        code.push_str("иначе\nвниз\nконец\n");
+                    }
+                    code.push_str("конец");
+                    let started = Instant::now();
+                    let (status, body, _) =
+                        request(app, "PUT", path, token, draft(0, &code, true)).await;
+                    assert_eq!(status, StatusCode::OK, "{body}");
+                    assert_eq!(body["ready"], true);
+                    started.elapsed().as_secs_f64() * 1000.0
+                }
+            }))
+            .await;
         assert_eq!(
             control(&app, &live, &admin, json!({"action":"stop","ordinal":0})).await,
             StatusCode::NO_CONTENT
@@ -225,25 +271,20 @@ async fn classroom_load() {
                     let value: Value = serde_json::from_str(&payload).unwrap();
                     if value["event"]["phase"] == "match" {
                         assert_eq!(value["arena"]["snakes"].as_array().unwrap().len(), count);
-                        assert!(
-                            value["arena"]["snakes"]
-                                .as_array()
-                                .unwrap()
-                                .iter()
-                                .all(|snake| snake["alive"] == true)
-                        );
                         started.get_or_insert_with(Instant::now);
                         frames += 1;
                         peak = peak.max(payload.len());
                     }
                     if value["event"]["phase"] == "results" {
-                        assert!(
-                            value["results"]
-                                .as_array()
-                                .unwrap()
-                                .iter()
-                                .all(|row| row["steps"] == 60)
-                        );
+                        let rows = value["results"].as_array().unwrap();
+                        assert_eq!(rows.len(), count);
+                        assert!(rows.iter().all(|row| row["details"]["mode"] == mode));
+                        let food: u64 = rows.iter().filter_map(|row| row["food"].as_u64()).sum();
+                        let deaths: u64 = rows.iter().filter_map(|row| row["details"]["deaths"].as_u64()).sum();
+                        assert!(deaths > 0);
+                        if mode == "territory" { assert_eq!(food, 0); }
+                        if mode == "food_hunt" { assert!(food > 0); }
+                        println!("mode={mode} class={count} total_food={food} deaths={deaths} first_place={} compute_us={} ticks={}",rows[0]["name"],rows[0]["details"]["match_compute_us"],rows[0]["details"]["match_steps"]);
                         return (frames, peak, started.unwrap().elapsed().as_secs_f64());
                     }
                 }
@@ -256,9 +297,9 @@ async fn classroom_load() {
         timings.sort_by(f64::total_cmp);
         let p95 = timings[(timings.len() * 95).div_ceil(100) - 1];
         println!(
-            "class={count} steps=60 match_s={play_time:.3} projector_frames={frames} peak_json_bytes={peak} save_p95_ms={p95:.2}"
+            "mode={mode} class={count} match_s={play_time:.3} projector_frames={frames} peak_json_bytes={peak} save_p95_ms={p95:.2}"
         );
-        assert!(frames >= 12 && peak < 128 * 1024);
+        assert!(frames >= 1 && peak < 128 * 1024);
         for socket in sockets {
             socket.abort();
         }

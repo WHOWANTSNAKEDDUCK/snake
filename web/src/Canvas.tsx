@@ -29,6 +29,7 @@ export function ArenaCanvas({ board, goal, duration, effect, runId, projector = 
     const began = performance.now();
     if (!sameRun) fallen.current.clear();
     if (projector) for (const snake of board.snakes) {
+      if (snake.alive) fallen.current.delete(snake.id);
       if (!snake.alive && !fallen.current.has(snake.id)) fallen.current.set(snake.id, began);
     }
     let frame = 0;
@@ -85,11 +86,11 @@ export function ArenaCanvas({ board, goal, duration, effect, runId, projector = 
       }
       for (const [index, snake] of board.snakes.entries()) {
         const death = fallen.current.get(snake.id);
-        const opacity = death === undefined ? 1 : animate ? Math.max(0, 1 - (now - death) / 420) : 0;
+        const opacity = snake.retained ? .55 : death === undefined ? 1 : animate ? Math.max(0, 1 - (now - death) / 420) : 0;
         if (opacity === 0) continue;
         if (opacity < 1) fading = true;
         ctx.globalAlpha=opacity;
-        const old = animate ? last?.board.snakes[index]?.segments : undefined;
+        const old = animate && last?.board.snakes[index]?.respawns === snake.respawns ? last?.board.snakes[index]?.segments : undefined;
         const points = snake.segments.map((point, i) => {
           const from = old?.[i] ?? old?.at(-1) ?? point;
           return { x: from.x + (point.x - from.x) * ease + .5, y: from.y + (point.y - from.y) * ease + .5 };
@@ -118,11 +119,11 @@ export function ArenaCanvas({ board, goal, duration, effect, runId, projector = 
           ctx.strokeStyle="#f7faf3";ctx.lineWidth=.07;ctx.strokeText(String(snake.id),head.x,head.y-.35);
           ctx.fillText(String(snake.id),head.x,head.y-.35);
         }
-        const reaction = effect ?? (last?.board.snakes[index]?.alive && !snake.alive ? "collision"
+        const reaction = effect ?? ((last?.board.snakes[index]?.respawns ?? 0) < (snake.respawns ?? 0) ? "respawn" : last?.board.snakes[index]?.alive && !snake.alive ? "collision"
           : (last?.board.snakes[index]?.food_eaten ?? snake.food_eaten) < snake.food_eaten ? "food" : null);
         if (animate && reaction && progress < 1) {
           ctx.globalAlpha = 1 - progress;
-          ctx.strokeStyle = reaction === "food" ? "#3aab66" : "#d9625a";
+          ctx.strokeStyle = reaction === "food" ? "#3aab66" : reaction === "respawn" ? "#438fc1" : "#d9625a";
           ctx.lineWidth = .07;
           ctx.beginPath();
           ctx.arc(head.x, head.y, .35 + progress * .65, 0, Math.PI * 2);

@@ -164,6 +164,7 @@ mod tests {
             ],
             obstacles: vec![Position::new(4, 3)],
             logical_step: 0,
+            energy: None,
         };
         let input = BotInput::from_observation(&observation);
         assert_eq!((input.head_x, input.head_y), (3, 3));

@@ -1,0 +1,22 @@
+@startuml
+skinparam defaultFontName Arial
+node "Устройство пользователя" {
+  artifact "Браузер React" as Browser
+}
+node "Linux VPS" {
+  node "Общий Caddy" as Proxy
+  node "systemd · algorithm-arena.service" {
+    artifact "arena-server" as App
+    artifact "web/dist" as Static
+  }
+  database "arena.sqlite3\n/var/lib/algorithm-arena/" as DB
+}
+Browser --> Proxy : HTTPS / WSS · 443
+Proxy --> App : HTTP / WebSocket · 127.0.0.1:18443
+App --> Static : Раздача SPA и /assets
+App --> DB : Файловый доступ SQLite
+note bottom of App
+  Адрес и служба зафиксированы при предыдущем развёртывании.
+  Локальный запуск по умолчанию использует порт 3000.
+end note
+@enduml

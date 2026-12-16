@@ -830,6 +830,11 @@ fn snapshot_view(snapshot: ArenaSnapshot) -> ArenaView {
                 food_eaten: snake.food_eaten,
                 steps_alive: snake.steps_alive,
                 alive: matches!(snake.status, SnakeStatus::Alive),
+                energy: None,
+                deaths: None,
+                respawns: None,
+                retained: false,
+                waiting_respawn: false,
                 death_reason: match snake.status {
                     SnakeStatus::Alive => None,
                     SnakeStatus::Dead(reason) => Some(format!("{reason:?}")),
@@ -845,6 +850,40 @@ fn snapshot_view(snapshot: ArenaSnapshot) -> ArenaView {
         } else {
             RoomState::Running
         },
+    }
+}
+
+fn arena_view(arena: &Arena) -> ArenaView {
+    let mut view = snapshot_view(arena.snapshot());
+    for (row, snake) in view.snakes.iter_mut().zip(arena.snakes()) {
+        row.energy = snake.energy();
+        if arena.rules().is_some() {
+            row.deaths = Some(snake.deaths());
+            row.respawns = Some(snake.respawns());
+            row.retained = !row.alive && arena.retains_bodies();
+            row.waiting_respawn = snake.awaiting_respawn();
+            if !row.retained && !row.alive {
+                row.segments.clear();
+            }
+            row.death_reason = snake.death_reason().map(death_message).map(str::to_owned);
+        }
+    }
+    view
+}
+
+fn death_message(reason: &arena_core::DeathReason) -> &'static str {
+    use arena_core::DeathReason;
+    match reason {
+        DeathReason::Wall { .. } => "Змейка столкнулась со стеной.",
+        DeathReason::Obstacle { .. } => "Змейка столкнулась с препятствием.",
+        DeathReason::OwnBody { .. } => "Змейка столкнулась со своим телом.",
+        DeathReason::SnakeBody { .. } => "Змейка столкнулась с соперником.",
+        DeathReason::HeadCollision { .. } => {
+            "Головы столкнулись. При равной максимальной длине выигрыша нет."
+        }
+        DeathReason::HeadSwap { .. } => "Змейки обменялись клетками голов и выбыли.",
+        DeathReason::Starvation => "Змейке не хватило энергии. Попробуй чаще искать еду.",
+        DeathReason::BotFailure => "Алгоритм не выдал допустимый ход.",
     }
 }
 
