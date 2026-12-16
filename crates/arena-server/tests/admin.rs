@@ -1,6 +1,6 @@
 use std::{path::Path, sync::Arc};
 
-use arena_server::{AdminStore, ServerState, router_with_admin};
+use arena_server::{AdminStore, router};
 use axum::{
     Router,
     body::{Body, to_bytes},
@@ -12,10 +12,7 @@ use tower::ServiceExt;
 const PASSWORD: &str = "тестовый пароль для изолированной базы";
 
 fn app(path: Option<&Path>, password: Option<&str>) -> Router {
-    router_with_admin(
-        Arc::new(ServerState::default()),
-        Arc::new(AdminStore::open(path, password, false).unwrap()),
-    )
+    router(Arc::new(AdminStore::open(path, password, false).unwrap()))
 }
 
 async fn request(

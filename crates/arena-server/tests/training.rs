@@ -1,4 +1,4 @@
-use arena_server::{ServerState, router};
+use arena_server::{AdminStore, router};
 use axum::{
     Router,
     body::{Body, to_bytes},
@@ -43,7 +43,7 @@ async fn request(
 }
 
 fn app() -> Router {
-    router(Arc::new(ServerState::default()))
+    router(Arc::new(AdminStore::open(None, None, false).unwrap()))
 }
 
 async fn start(app: &Router, level: &str, source: &str) -> String {

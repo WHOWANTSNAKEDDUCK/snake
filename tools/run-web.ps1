@@ -1,4 +1,4 @@
-$ErrorActionPreference = 'Stop'
+﻿$ErrorActionPreference = 'Stop'
 Get-Command cargo, node, npm.cmd | Out-Null
 $root = Resolve-Path (Join-Path $PSScriptRoot '..')
 $backend = $null

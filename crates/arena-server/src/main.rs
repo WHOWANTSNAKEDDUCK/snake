@@ -10,7 +10,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
     let listener = tokio::net::TcpListener::bind(address).await?;
     println!("Rust Arena server: http://{}", listener.local_addr()?);
-    let state: Arc<arena_server::ServerState> = Arc::default();
     let db = std::env::var_os("ARENA_DB")
         .map(std::path::PathBuf::from)
         .unwrap_or_else(|| ".arena-data/arena.sqlite3".into());
@@ -21,9 +20,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         arena_server::AdminStore::open(Some(&db), password.as_deref(), secure)?
             .with_public_origin(public.as_deref())?,
     );
-    tokio::spawn(arena_server::cleanup_task(state.clone()));
     tokio::spawn(admin.clone().run_contests());
-    let mut app = arena_server::router_with_admin(state, admin);
+    let mut app = arena_server::router(admin);
     let web = std::path::PathBuf::from("web/dist");
     if web.join("index.html").is_file() {
         use axum::routing::get_service;

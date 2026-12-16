@@ -7,6 +7,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+use crate::view::{ArenaView, CellPosition};
 use arena_core::{
     Arena, ArenaConfig, DeathReason, Direction, MatchEndReason, MatchState, Position, SnakeConfig,
     SnakeId, SnakeStatus, Standing, TrainingObjective,
@@ -18,7 +19,6 @@ use axum::{
     response::{IntoResponse, Response},
     routing::{get, post},
 };
-use network_protocol::{ArenaView, CellPosition};
 use serde::{Deserialize, Serialize};
 use snake_dsl::{Diagnostic, ErrorKind, Features, Interpreter, Limits, Program, step_arena};
 use uuid::Uuid;

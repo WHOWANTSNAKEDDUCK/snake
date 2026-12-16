@@ -1,6 +1,6 @@
 use std::{path::Path, sync::Arc, time::Duration};
 
-use arena_server::{AdminStore, ServerState, router_with_admin};
+use arena_server::{AdminStore, router};
 use axum::{
     Router,
     body::{Body, to_bytes},
@@ -60,10 +60,7 @@ async fn request(
 
 fn server(path: &Path, password: Option<&str>) -> (Router, Arc<AdminStore>) {
     let state = Arc::new(AdminStore::open(Some(path), password, false).unwrap());
-    (
-        router_with_admin(Arc::new(ServerState::default()), state.clone()),
-        state,
-    )
+    (router(state.clone()), state)
 }
 
 async fn login(app: &Router) -> String {
