@@ -163,6 +163,7 @@ pub type ActionError = ArenaError;
 
 /// Детерминированная арена с одновременным разрешением действий.
 pub struct Arena {
+    // Элемент ООП: структура инкапсулирует игровое состояние, методы управляют его изменением.
     config: ArenaConfig,
     rules: Option<CompetitionRules>,
     seed: u64,
@@ -590,6 +591,7 @@ impl Arena {
         }
         report.logical_step = self.logical_step;
         report.survivors = self.active_ids().len();
+        // Events: ядро сообщает о завершении шага через типизированное событие.
         self.emit(GameEvent::StepCompleted {
             step: self.logical_step,
         });
@@ -1085,13 +1087,11 @@ impl Arena {
     }
 
     fn best_ranked(&self, candidates: &[SnakeId]) -> Option<SnakeId> {
-        let best = candidates
-            .iter()
-            .filter_map(|id| self.snake_by_id(*id))
+        let snakes = candidates.iter().filter_map(|id| self.snake_by_id(*id));
+        let best = snakes
+            .clone()
             .max_by_key(|snake| (snake.score, snake.len()))?;
-        let tied = candidates
-            .iter()
-            .filter_map(|id| self.snake_by_id(*id))
+        let tied = snakes
             .filter(|snake| (snake.score, snake.len()) == (best.score, best.len()))
             .count();
         (tied == 1).then_some(best.id)

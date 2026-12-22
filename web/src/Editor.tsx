@@ -89,6 +89,7 @@ export function Editor({ initial, onChange, marks, editorRef }: {
               return true;
             },
           }, indentWithTab, ...historyKeymap, ...defaultKeymap]),
+          // Events: изменения документа передаются в React через onChange.
           EditorView.updateListener.of(update => { if (update.docChanged) change.current(update.state.doc.toString()); }),
         ],
       }),

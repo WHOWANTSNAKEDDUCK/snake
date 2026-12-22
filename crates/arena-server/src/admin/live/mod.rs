@@ -40,6 +40,7 @@ const INTERVAL: Duration = Duration::from_millis(150);
 pub(super) struct Live {
     matches: Mutex<BTreeMap<i64, matches::Active>>,
     presence: Mutex<BTreeMap<i64, usize>>,
+    // Semaphore: одно разрешение на каждое открытое WebSocket-соединение.
     sockets: Arc<Semaphore>,
     practice: training::Sessions,
     summaries: Mutex<BTreeMap<i64, Roster>>,
@@ -572,6 +573,7 @@ async fn stream(
     let mut previous = serde_json::Value::Null;
     let mut refreshed = Instant::now();
     loop {
+        // Синхронизация: ждём обновления поля, проверки связи или входящего сообщения.
         let outgoing = tokio::select! {
             _=frames.tick()=>{
                 if matches!(role,Role::Admin) && state.token(&headers).is_none(){break;}

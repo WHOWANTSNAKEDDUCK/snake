@@ -43,6 +43,7 @@ export function practiceClient(id: string, ordinal: number): TrainingClient {
 }
 // Получает начальное состояние по HTTP и дальнейшие обновления по WebSocket с переподключением.
 export function useLive(path: string, websocket: string) {
+  // Binding: новое состояние сервера автоматически обновляет экран React.
   const [snapshot, setSnapshot] = useState<Snapshot>();
   const [received, setReceived] = useState(0);
   const [connected, setConnected] = useState(false);

@@ -18,6 +18,8 @@ export function CompetitionForm({ levels, original, levelId, saved, cancel }: {
   const capacity = (rounds: Round[]) => Math.min(MAX_PLAYERS, ...rounds.map(round =>
     levels.find(level => level.id === round.level_id)?.players ?? MAX_PLAYERS));
   const maximum = capacity(draft.rounds);
+  const templates = levels.filter(level => level.template_key);
+  const customLevels = levels.filter(level => !level.template_key);
   const fits = draft.players <= maximum;
   const change = (data: Partial<CompetitionDraft>) => { setDraft(value => ({ ...value, ...data })); setError(""); };
   const changeRound = (index: number, value: Partial<Round>) =>
@@ -73,11 +75,11 @@ export function CompetitionForm({ levels, original, levelId, saved, cancel }: {
           {draft.rounds.length === 0 && <p className="empty-text">Добавь раунд и выбери для него уровень.</p>}
           {draft.rounds.map((round, index) => <div className="round-row" key={index}>
             <label>Уровень раунда {index + 1}<select value={round.level_id} onChange={event => selectLevel(index, Number(event.target.value))}>
-              {levels.filter(level => level.template_key).length > 0 && <optgroup label="Готовые уровни">
-                {levels.filter(level => level.template_key).map(level => <option key={level.id} value={level.id}>{level.title} · {difficulties[level.difficulty]} · до {level.players} чел.</option>)}
+              {templates.length > 0 && <optgroup label="Готовые уровни">
+                {templates.map(level => <option key={level.id} value={level.id}>{level.title} · {difficulties[level.difficulty]} · до {level.players} чел.</option>)}
               </optgroup>}
-              {levels.filter(level => !level.template_key).length > 0 && <optgroup label="Мои уровни">
-                {levels.filter(level => !level.template_key).map(level => <option key={level.id} value={level.id}>{level.title} · до {level.players} чел.</option>)}
+              {customLevels.length > 0 && <optgroup label="Мои уровни">
+                {customLevels.map(level => <option key={level.id} value={level.id}>{level.title} · до {level.players} чел.</option>)}
               </optgroup>}
             </select></label>
             <label>Время, с<input type="number" required min={10} max={7200} value={Number.isNaN(round.writing_seconds) ? "" : round.writing_seconds}

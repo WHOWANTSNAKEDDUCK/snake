@@ -36,6 +36,7 @@ type Result<T, E = Error> = std::result::Result<T, E>;
 
 // Общее состояние административного API: база, сессии и активные соревнования.
 pub struct AdminStore {
+    // Mutex защищает разделяемые данные, Semaphore ограничивает число операций.
     db: Mutex<Connection>,
     workers: Arc<Semaphore>,
     waiting: Semaphore,
@@ -122,6 +123,7 @@ impl AdminStore {
                 .map_err(|_| Error::unavailable())?;
         drop(queued);
         let state = self.clone();
+        // Background Worker: блокирующая работа выполняется в пуле Tokio.
         tokio::task::spawn_blocking(move || {
             // Лимит сохраняется, даже если клиент бросил HTTP-запрос.
             let _slot = permit;

@@ -22,6 +22,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         arena_server::AdminStore::open(Some(&db), password.as_deref(), secure)?
             .with_public_origin(public.as_deref())?,
     );
+    // Background Worker: отдельная задача Tokio обслуживает таймер и игровые шаги.
     tokio::spawn(admin.clone().run_contests());
     let mut app = arena_server::router(admin);
     let web = std::path::PathBuf::from("web/dist");

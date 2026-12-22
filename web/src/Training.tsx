@@ -93,6 +93,7 @@ export function Workspace({ level, client = api, localDraft = true, sourceChange
   level: LevelDetail; client?: TrainingClient; localDraft?: boolean;
   sourceChanged?: (source: string) => void; draftStatus?: React.ReactNode; submission?: React.ReactNode; onNext?: () => void;
 }) {
+  // Binding: состояние текста связывает редактор, кнопки и отображение диагностики.
   const [code, setCode] = useState(() => localDraft ? readDraft(level) : level.starter);
   const [saved, setSaved] = useState(true);
   const [session, setSession] = useState<Session>();
@@ -135,6 +136,7 @@ export function Workspace({ level, client = api, localDraft = true, sourceChange
 
   // Блокирует параллельные запросы к одной тренировочной сессии и показывает ошибки.
   async function perform(action: () => Promise<void>, mayHaveStepped = false, source?: string) {
+    // Синхронизация: у одной тренировки одновременно выполняется только один запрос.
     if (locked.current) return;
     locked.current = true;
     setBusy(true);
