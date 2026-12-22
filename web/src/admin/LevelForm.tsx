@@ -1,3 +1,5 @@
+// Редактирование параметров уровня, сохранение и тренировочный предпросмотр.
+
 import { useState } from "react";
 import { FlaskConical, Save } from "lucide-react";
 import type { LevelDetail } from "../api";

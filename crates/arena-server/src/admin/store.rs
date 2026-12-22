@@ -1,3 +1,5 @@
+//! Хранение уровней и соревнований в SQLite, включая миграции и начальную настройку.
+
 use std::{path::Path, sync::Mutex, time::Duration};
 
 use argon2::{Argon2, PasswordHasher};
@@ -26,6 +28,7 @@ pub(super) fn open(
     // SQLite требует отключить внешние ключи до транзакции замены родительской таблицы.
     db.pragma_update(None, "foreign_keys", false)?;
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    // Версия схемы определяет, какие миграции ещё нужны существующей базе.
     let version: u32 = tx.pragma_query_value(None, "user_version", |row| row.get(0))?;
     match version {
         0 => {
@@ -74,6 +77,7 @@ pub(super) fn open(
         tx.pragma_update(None, "user_version", 5)?;
     }
     tx.execute("UPDATE live_events SET phase='results', interrupted=1, deadline_ms=NULL WHERE phase='match'", [])?;
+    // Пароль первого администратора сохраняется в виде хеша Argon2.
     if let Some(password) = initial_password
         && password_hash(&tx)?.is_none()
     {
@@ -312,6 +316,7 @@ pub(super) fn save_competition(
     get_competition(db, id)
 }
 
+// Сохраняет параметры соревнования и снимки уровней, чтобы последующие изменения карт не затронули раунды.
 fn write_competition(db: &Connection, id: Option<i64>, data: CompetitionInput) -> Result<i64> {
     let title = data.title.trim();
     if !(1..=80).contains(&title.chars().count())
@@ -446,6 +451,7 @@ fn preset_round(db: &Connection, key: &str, duration: Option<u32>) -> Result<Rou
     })
 }
 
+// Создаёт пробное соревнование и открывает зал ожидания в одной транзакции.
 pub(super) fn quick_competition(db: &mut Connection) -> Result<Competition> {
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let round = preset_round(&tx, "parallel-4", Some(60))?;

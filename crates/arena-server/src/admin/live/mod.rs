@@ -1,3 +1,5 @@
+//! HTTP и WebSocket соревнований для преподавателя, участника и экрана трансляции.
+
 mod db;
 mod history;
 mod matches;
@@ -269,6 +271,7 @@ struct Player {
     saved_ms: Option<i64>,
 }
 
+// Формирует снимок для конкретной роли и ограничивает доступ к персональному черновику.
 async fn snapshot(state: &Arc<AdminStore>, id: i64, role: Role) -> Result<serde_json::Value> {
     let service = state.clone();
     state.database(move |conn|{
@@ -554,6 +557,7 @@ impl Drop for Presence {
     }
 }
 
+// Передаёт клиенту актуальные снимки состояния через WebSocket.
 async fn stream(
     mut socket: WebSocket,
     state: Arc<AdminStore>,

@@ -437,6 +437,7 @@ impl Scenario {
     }
 }
 
+// Отдельная тренировочная арена со своими интерпретаторами и сроком хранения.
 struct Session {
     scenario: Scenario,
     expires: Instant,
@@ -447,6 +448,7 @@ struct Session {
 }
 
 impl Session {
+    // Подготавливает программу пользователя и виртуальных соперников для выбранного сценария.
     fn new(scenario: Scenario, source: &str, expires: Instant) -> ApiResult<Self> {
         let program = Program::prepare(source, scenario.features, Limits::default())
             .map_err(ApiError::diagnostic)?;
@@ -670,6 +672,7 @@ async fn current(
     })
 }
 
+// Один запрос выполняет один общий игровой шаг и возвращает обновлённый снимок.
 async fn step(
     State(sessions): State<Sessions>,
     Path(id): Path<String>,

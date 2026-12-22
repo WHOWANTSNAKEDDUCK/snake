@@ -1,3 +1,5 @@
+// Модели административных форм и предварительная проверка карт в браузере.
+
 import { requestJson, type LevelDetail, type Point, type Session, type TrainingClient } from "../api";
 
 export type Heading = "up" | "right" | "down" | "left";
@@ -101,6 +103,7 @@ function reachesGoal(draft: Draft, start: Point, goal: Point): boolean {
   return false;
 }
 
+// Подбирает разнесённые старты, резервируя клетки тела и первого хода каждой змейки.
 export function placeStarts(draft: Draft): Start[] {
   if (!Number.isInteger(draft.length) || draft.length < 1 || draft.length > 12 ||
       !Number.isInteger(draft.players) || draft.players < 1 || draft.players > MAX_PLAYERS) return [];

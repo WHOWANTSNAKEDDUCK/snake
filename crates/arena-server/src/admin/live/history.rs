@@ -1,3 +1,5 @@
+//! Архив соревнований, результаты раундов, сохранённые решения и экспорт CSV.
+
 use std::sync::Arc;
 
 use axum::{
@@ -124,6 +126,7 @@ async fn source(
     }).await.map(Json)
 }
 
+// Экранирует поля CSV и защищает экспорт от интерпретации пользовательского текста как формул.
 fn record(output: &mut String, fields: impl IntoIterator<Item = String>) {
     for (index, field) in fields.into_iter().enumerate() {
         if index > 0 {

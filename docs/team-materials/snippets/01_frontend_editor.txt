@@ -1,0 +1,31 @@
+web/src/Editor.tsx
+
+--- Строки 9–21 ---
+const language = StreamLanguage.define({
+  token(stream) {
+    if (stream.eatSpace()) return null;
+    if (stream.peek() === "#") { stream.skipToEnd(); return "comment"; }
+    if (stream.match(/\d+/)) return "number";
+    const word = stream.match(/^[\p{L}]+/u);
+    if (!word || word === true) { stream.next(); return null; }
+    if (/^(если|иначе|конец|пока|повторить|повторять|всегда|раз|и|или|не)$/.test(word[0])) return "keyword";
+    if (/^(вверх|вправо|вниз|влево)$/.test(word[0])) return "atom";
+    if (/^(свободно|стена|препятствие|еда|змейка)$/.test(word[0])) return "string";
+    return null;
+  },
+});
+
+--- Строки 33–45 ---
+  update(value, transaction) {
+    if (transaction.docChanged) value = Decoration.none;
+    for (const effect of transaction.effects) {
+      if (!effect.is(changeMarks)) continue;
+      const { error, move } = effect.value;
+      const mark = (line: number | undefined, className: string) =>
+        line && line <= transaction.state.doc.lines
+          ? [Decoration.line({ class: className }).range(transaction.state.doc.line(line).from)] : [];
+      value = Decoration.set([...mark(move, "executed-line"), ...mark(error, "error-line")], true);
+    }
+    return value;
+  },
+  provide: field => EditorView.decorations.from(field),

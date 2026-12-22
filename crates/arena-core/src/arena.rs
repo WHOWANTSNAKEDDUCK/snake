@@ -1,3 +1,5 @@
+//! Состояние матча и одновременное разрешение ходов всех змеек.
+
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque},
     fmt,
@@ -442,6 +444,7 @@ impl Arena {
             }
         }
 
+        // Сначала составляем планы ходов по одному состоянию поля, учитывая запрет разворота и рост.
         let active_ids = self.active_ids();
         let moving_ids: Vec<_> = active_ids
             .iter()
@@ -473,10 +476,12 @@ impl Arena {
             );
         }
 
+        // До изменения тел определяем все столкновения, включая встречи и обмен клетками голов.
         self.mark_static_and_body_collisions(&moving_ids, &mut planned);
         self.mark_head_collisions(&moving_ids, &mut planned);
         self.mark_head_swaps(&moving_ids, &mut planned);
 
+        // После проверки применяем результаты, начисляем очки и формируем события шага.
         let mut report = StepReport::default();
         let mut eaten_positions = BTreeSet::new();
         let mut step_events = Vec::new();
@@ -773,6 +778,7 @@ impl Arena {
         self.snakes.iter_mut().find(|snake| snake.id == id)
     }
 
+    // Проверяет стены, препятствия и тела с учётом освобождаемых хвостовых клеток.
     fn mark_static_and_body_collisions(
         &self,
         active_ids: &[SnakeId],
@@ -823,6 +829,7 @@ impl Arena {
         }
     }
 
+    // Разрешает претензии нескольких голов на общую клетку по правилам режима.
     fn mark_head_collisions(
         &self,
         active_ids: &[SnakeId],
@@ -867,6 +874,7 @@ impl Arena {
         }
     }
 
+    // Обмен клетками двух голов также считается столкновением.
     fn mark_head_swaps(
         &self,
         active_ids: &[SnakeId],
@@ -939,6 +947,7 @@ impl Arena {
         self.food.sort_by_key(|item| item.position);
     }
 
+    // Возвращает ожидающих возрождения змеек, если доступно безопасное место.
     fn respawn_ready(&mut self, report: &mut StepReport) {
         let mut due: Vec<_> = self
             .snakes
@@ -1002,6 +1011,7 @@ impl Arena {
         }
     }
 
+    // Проверяет цель, число выживших и лимит шагов в зависимости от режима игры.
     fn update_match_end(&mut self) {
         let alive = self.active_ids();
         if let Some(rules) = self.rules {
@@ -1087,6 +1097,7 @@ impl Arena {
         (tied == 1).then_some(best.id)
     }
 
+    // Фиксирует итог матча. При равной лучшей оценке единственного победителя нет.
     fn finish(&mut self, reason: MatchEndReason, winner: Option<SnakeId>) {
         if self.state == MatchState::Finished {
             return;

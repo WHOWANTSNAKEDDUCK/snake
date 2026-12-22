@@ -15,7 +15,9 @@ where powershell.exe >nul 2>nul || (echo Windows PowerShell is required. & exit 
 
 call npm.cmd ci --prefix web || exit /b 1
 call npm.cmd run build --prefix web || exit /b 1
-if not defined ARENA_DB set "ARENA_DB=.arena-dataarena.sqlite3"
+rem Общий путь к базе сервера с сохранением прежней локальной базы.
+if not defined ARENA_DB if not exist ".arena-data\arena.sqlite3" if exist ".arena-dataarena.sqlite3" set "ARENA_DB=.arena-dataarena.sqlite3"
+if not defined ARENA_DB set "ARENA_DB=.arena-data\arena.sqlite3"
 echo.
 echo Open http://127.0.0.1:3000
 if "%ARENA_BIND%"=="0.0.0.0:3000" if not defined ARENA_PUBLIC_URL echo LAN: http://TEACHER-IPv4:3000  ^(see ipconfig^)

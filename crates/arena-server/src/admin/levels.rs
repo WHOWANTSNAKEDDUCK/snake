@@ -1,3 +1,5 @@
+//! Описание карт, справочник готовых уровней и проверка параметров перед запуском арены.
+
 use std::collections::{HashSet, VecDeque};
 
 use arena_core::{
@@ -157,6 +159,7 @@ impl LevelDraft {
         }
     }
 
+    // Переводит настройки уровня в правила конкретного соревновательного режима.
     pub fn rules(&self) -> Option<CompetitionRules> {
         self.competition.map(|rules| CompetitionRules {
             mode: match rules.mode {
@@ -215,6 +218,7 @@ impl LevelDraft {
             && (0..i32::from(self.height)).contains(&cell.y)
     }
 
+    // Преобразует данные конструктора в конфигурацию ядра и проверяет возможность старта.
     pub fn config(&self) -> Result<ArenaConfig, String> {
         if !(1..=80).contains(&self.title.trim().chars().count())
             || !(1..=3000).contains(&self.description.trim().chars().count())

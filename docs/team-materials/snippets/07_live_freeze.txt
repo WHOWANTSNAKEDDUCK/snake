@@ -1,0 +1,34 @@
+crates/arena-server/src/admin/live/db.rs
+
+--- Строки 284–292 ---
+pub fn freeze(tx: &Transaction<'_>, e: &Event) -> Result<()> {
+    if tx.execute("UPDATE live_events SET phase='frozen',deadline_ms=NULL,paused_ms=NULL WHERE competition_id=?1 AND phase='writing'",[e.id])?==1 {
+        tx.execute("INSERT INTO frozen_programs(competition_id,ordinal,contestant_id,revision,source,status)
+            SELECT c.competition_id,?2,c.id,d.revision,d.source,CASE WHEN d.source IS NULL THEN 'missing' ELSE 'pending' END
+            FROM contestants c LEFT JOIN drafts d ON d.competition_id=c.competition_id AND d.ordinal=?2 AND d.contestant_id=c.id
+            WHERE c.competition_id=?1 AND c.excluded=0",params![e.id,e.ordinal])?;
+    }
+    Ok(())
+}
+
+--- Строки 322–332 ---
+    let tx = transaction(db)?;
+    let who = member(&tx, id, token)?.ok_or_else(super::participant_required)?;
+    let e = event(&tx, id)?;
+    if e.phase != "writing" || e.ordinal != data.ordinal {
+        return Err(Error::conflict("Редактирование этого раунда закрыто."));
+    }
+    if e.deadline_ms.is_some_and(|deadline| deadline <= now()) {
+        freeze(&tx, &e)?;
+        tx.commit()?;
+        return Err(Error::conflict("Время истекло. Приём решений закрыт."));
+    }
+
+--- Строки 349–355 ---
+    // Проверка DSL тоже занимает время. Перед записью повторно проверяем срок под тем же замком.
+    let time = now();
+    if e.deadline_ms.is_some_and(|deadline| deadline <= time) {
+        freeze(&tx, &e)?;
+        tx.commit()?;
+        return Err(Error::conflict("Время истекло. Приём решений закрыт."));
+    }

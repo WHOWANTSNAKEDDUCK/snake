@@ -1,0 +1,35 @@
+crates/arena-server/src/admin/mod.rs
+
+--- Строки 133–139 ---
+    fn token(&self, headers: &HeaderMap) -> Option<Uuid> {
+        let id = token_cookie(headers)?;
+        let mut sessions = self.sessions.lock().ok()?;
+        let now = Instant::now();
+        sessions.retain(|_, expiry| *expiry > now);
+        sessions.contains_key(&id).then_some(id)
+    }
+
+--- Строки 202–224 ---
+async fn require_write_header(request: Request, next: Next) -> Result<Response> {
+    if !matches!(*request.method(), Method::GET | Method::HEAD)
+        && request
+            .headers()
+            .get("x-arena-admin")
+            .is_none_or(|value| value != "1")
+    {
+        return Err(Error(
+            StatusCode::FORBIDDEN,
+            "Административный запрос должен исходить из панели.".into(),
+        ));
+    }
+    Ok(next.run(request).await)
+}
+
+async fn authorize(
+    State(state): State<Arc<AdminStore>>,
+    request: Request,
+    next: Next,
+) -> Result<Response> {
+    if state.token(request.headers()).is_none() {
+        return Err(unauthorized());
+    }

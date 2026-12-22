@@ -1,3 +1,5 @@
+//! Тело змейки, направление, очки, энергия и состояние участия в матче.
+
 use std::collections::VecDeque;
 
 use crate::{Direction, Position};

@@ -1,0 +1,35 @@
+crates/arena-server/src/admin/levels.rs
+
+--- Строки 218–230 ---
+    pub fn config(&self) -> Result<ArenaConfig, String> {
+        if !(1..=80).contains(&self.title.trim().chars().count())
+            || !(1..=3000).contains(&self.description.trim().chars().count())
+        {
+            return Err("Название должно содержать 1–80 символов, описание — 1–3000.".into());
+        }
+        if !(4..=40).contains(&self.width) || !(4..=40).contains(&self.height) {
+            return Err("Ширина и высота должны быть от 4 до 40 клеток.".into());
+        }
+        if !(1..=arena_core::config::MAX_SNAKES).contains(&self.players)
+            || self.starts.len() != self.players
+        {
+            return Err("Укажи от 1 до 30 участников и ровно один старт на каждого.".into());
+
+--- Строки 262–278 ---
+        if self.starts.iter().any(|start| !self.contains(start.cell)) {
+            return Err("Стартовая позиция за границей поля.".into());
+        }
+        let starting_snakes = self
+            .starts
+            .iter()
+            .enumerate()
+            .map(|(index, start)| {
+                SnakeConfig::straight(
+                    format!("Змейка {}", index + 1),
+                    start.cell.into(),
+                    self.length,
+                    start.direction.into(),
+                )
+                .ok_or_else(|| format!("Не удалось построить стартовое тело змейки {}.", index + 1))
+            })
+            .collect::<Result<Vec<_>, _>>()?;

@@ -1,3 +1,5 @@
+// Клиентские модели соревнования, получение снимков и отображение серверного таймера.
+
 import { useEffect, useState } from "react";
 import { requestJson, RequestError, type Board, type LevelDetail, type Point, type Session, type TrainingClient } from "../api";
 
@@ -39,6 +41,7 @@ export function practiceClient(id: string, ordinal: number): TrainingClient {
     finish: id => requestJson(sessions + id, "DELETE"),
   };
 }
+// Получает начальное состояние по HTTP и дальнейшие обновления по WebSocket с переподключением.
 export function useLive(path: string, websocket: string) {
   const [snapshot, setSnapshot] = useState<Snapshot>();
   const [received, setReceived] = useState(0);
@@ -89,6 +92,7 @@ export function useLive(path: string, websocket: string) {
   }, [path, websocket]);
   return { snapshot, received, connected, error };
 }
+// Вычисляет видимый остаток времени по серверному дедлайну и времени получения снимка.
 export function Clock({ snapshot, received }: { snapshot: Snapshot; received: number }) {
   const [now, setNow] = useState(performance.now());
   useEffect(() => {

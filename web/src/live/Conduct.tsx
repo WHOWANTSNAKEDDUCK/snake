@@ -1,3 +1,5 @@
+// Панель проведения раунда: подключение, таймер, участники и результаты.
+
 import { useState } from "react";
 import { Flag, Monitor, Pause, Play, Square, TimerReset } from "lucide-react";
 import { adminRequest } from "../admin/model";

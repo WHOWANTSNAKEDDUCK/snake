@@ -1,3 +1,5 @@
+// Каталог тренировок и общее рабочее место с редактором, справочником и ареной.
+
 import { useMemo, useEffect, useRef, useState } from "react";
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, BookOpen, Check, ChevronDown, CheckCircle2, CodeXml, Flag, Gauge, Play, Pause, RotateCcw, SkipForward, Square } from "lucide-react";
 import { api, requestJson, RequestError, type Command, type Diagnostic, type Level, type LevelDetail, type Session, type TrainingClient } from "./api";
@@ -86,6 +88,7 @@ function readDraft(level: LevelDetail) {
   catch { return level.starter; }
 }
 
+// Один компонент используется в тренировке, соревновании и предпросмотре карты.
 export function Workspace({ level, client = api, localDraft = true, sourceChanged, draftStatus, submission, onNext }: {
   level: LevelDetail; client?: TrainingClient; localDraft?: boolean;
   sourceChanged?: (source: string) => void; draftStatus?: React.ReactNode; submission?: React.ReactNode; onNext?: () => void;
@@ -130,6 +133,7 @@ export function Workspace({ level, client = api, localDraft = true, sourceChange
     catch { setSaved(false); }
   }
 
+  // Блокирует параллельные запросы к одной тренировочной сессии и показывает ошибки.
   async function perform(action: () => Promise<void>, mayHaveStepped = false, source?: string) {
     if (locked.current) return;
     locked.current = true;
@@ -167,6 +171,7 @@ export function Workspace({ level, client = api, localDraft = true, sourceChange
     setMessage(next.success ? "Задание выполнено!" : scored ? `Матч завершён. ${result}` : next.collision ?? (next.finished && !next.diagnostic ? "Шаги закончились. Попробуй изменить маршрут." : ""));
   }
 
+  // Запускает новую версию программы или перезапускает существующую сессию.
   function start(mode: "play" | "reset" | "step") {
     const source = currentSource.current;
     setPlaying(false);

@@ -1,3 +1,5 @@
+// Редактор CodeMirror с подсветкой русского DSL и отметками строк выполнения и ошибок.
+
 import { useEffect, useImperativeHandle, useRef, type Ref } from "react";
 import { history, historyKeymap, defaultKeymap, indentWithTab } from "@codemirror/commands";
 import { EditorState, StateEffect, StateField } from "@codemirror/state";

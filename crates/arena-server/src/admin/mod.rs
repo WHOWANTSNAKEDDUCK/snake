@@ -34,6 +34,7 @@ const COOKIE: &str = "arena_admin_session";
 const SESSION_TTL: Duration = Duration::from_secs(8 * 60 * 60);
 type Result<T, E = Error> = std::result::Result<T, E>;
 
+// Общее состояние административного API: база, сессии и активные соревнования.
 pub struct AdminStore {
     db: Mutex<Connection>,
     workers: Arc<Semaphore>,
@@ -214,6 +215,7 @@ async fn require_write_header(request: Request, next: Next) -> Result<Response> 
     Ok(next.run(request).await)
 }
 
+// Защищённые маршруты проверяют административную сессию на сервере.
 async fn authorize(
     State(state): State<Arc<AdminStore>>,
     request: Request,
@@ -231,6 +233,7 @@ struct Credentials {
     password: String,
 }
 
+// Проверяет пароль по хешу и создаёт ограниченную по времени сессию.
 async fn login(
     State(state): State<Arc<AdminStore>>,
     headers: HeaderMap,

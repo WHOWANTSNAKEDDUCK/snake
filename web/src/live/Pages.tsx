@@ -1,3 +1,5 @@
+// Вход школьника, рабочее место соревнования, экран проектора и итоговые таблицы.
+
 import { useEffect, useRef, useState } from "react";
 import { ArrowRight, Maximize, Send } from "lucide-react";
 import { Brand } from "../Brand";
@@ -87,6 +89,7 @@ function ParticipantWork({ id, snapshot, connected }: { id: string; snapshot: Sn
   return <DraftWorkspace id={id} ordinal={ordinal} level={level} incoming={snapshot.draft} connected={connected} />;
 }
 
+// Согласует локальный текст с последней подтверждённой сервером редакцией исходника.
 function DraftWorkspace({ id, ordinal, level, incoming, connected }: { id: string; ordinal: number; level: LevelDetail; incoming: Draft | null; connected: boolean }) {
   const [ack, setAck] = useState<Draft | null>(incoming);
   const [initial, setInitial] = useState(incoming?.source ?? level.starter);

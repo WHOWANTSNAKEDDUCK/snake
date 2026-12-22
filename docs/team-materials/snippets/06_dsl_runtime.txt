@@ -1,0 +1,33 @@
+crates/snake-dsl/src/runtime.rs
+
+--- Строки 329–358 ---
+            |interpreter| {
+                interpreter.decide_from(
+                    snake,
+                    nearest_food(snake.head, &snapshot.food),
+                    arena
+                        .snakes()
+                        .iter()
+                        .find(|state| state.id() == id)
+                        .and_then(|state| state.energy()),
+                    cell_at,
+                    |position| {
+                        approaches
+                            .get(&position)
+                            .is_some_and(|(first, shared)| *shared || *first != id)
+                    },
+                )
+            },
+        );
+        match decision {
+            Ok(direction) => actions.push(BotAction {
+                snake_id: id,
+                direction,
+            }),
+            Err(error) => {
+                failures.insert(id, error);
+            }
+        }
+    }
+    let disqualified: Vec<_> = failures.keys().copied().collect();
+    let step = arena.step_with_disqualified(&actions, &disqualified)?;

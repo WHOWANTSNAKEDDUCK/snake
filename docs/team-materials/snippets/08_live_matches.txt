@@ -1,0 +1,36 @@
+crates/arena-server/src/admin/live/matches.rs
+
+--- Строки 130–137 ---
+            let mut arena = level.arena(config, seed).map_err(Error::internal)?;
+            arena.start().map_err(Error::internal)?;
+            let mut ids = BTreeMap::new();
+            let mut interpreters = BTreeMap::new();
+            for (snake, (who, interpreter)) in arena.snakes().iter().zip(candidates) {
+                ids.insert(snake.id(), who);
+                interpreters.insert(snake.id(), interpreter);
+            }
+
+--- Строки 175–178 ---
+            if running.arena.state() == MatchState::Finished {
+                persist(conn, &e, running)?;
+                live.remove(&id);
+            }
+
+--- Строки 318–334 ---
+        tx.execute(
+            "INSERT INTO round_results (competition_id,ordinal,contestant_id,place,score,length,food,steps,reason,algorithm_error,winner,points_twice,details)
+             VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)",
+            params![
+                e.id,
+                e.ordinal,
+                id,
+                ranked.then_some(place),
+                snake.score,
+                snake.length as i64,
+                snake.food_eaten,
+                snake.steps_alive as i64,
+                reason,
+                !ranked,
+                winner, points_twice, details
+            ],
+        )?;

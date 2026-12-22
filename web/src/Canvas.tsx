@@ -1,3 +1,5 @@
+// Общая отрисовка поля для тренировок и трансляции соревнования.
+
 import { useLayoutEffect, useRef } from "react";
 import type { Board, Point, Session } from "./api";
 
@@ -40,6 +42,7 @@ export function ArenaCanvas({ board, goal, duration, effect, runId, projector = 
       const w = Math.round(width * ratio);
       const h = Math.round(w * board.height / board.width);
       if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+      // Переводим координаты клеток в пиксели с учётом плотности экрана.
       const unit = w / board.width;
       const progress = animate ? Math.min(1, (now - began) / Math.max(1, duration)) : 1;
       const ease = 1 - (1 - progress) ** 2;
@@ -91,6 +94,7 @@ export function ArenaCanvas({ board, goal, duration, effect, runId, projector = 
         if (opacity < 1) fading = true;
         ctx.globalAlpha=opacity;
         const old = animate && last?.board.snakes[index]?.respawns === snake.respawns ? last?.board.snakes[index]?.segments : undefined;
+        // Интерполируем положения сегментов между двумя полученными снимками поля.
         const points = snake.segments.map((point, i) => {
           const from = old?.[i] ?? old?.at(-1) ?? point;
           return { x: from.x + (point.x - from.x) * ease + .5, y: from.y + (point.y - from.y) * ease + .5 };

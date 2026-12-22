@@ -1,3 +1,5 @@
+//! Состояния соревнования, серверные сроки, участники и атомарное сохранение решений.
+
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
@@ -151,6 +153,7 @@ pub enum Command {
     Exclude { ordinal: i64, contestant_id: i64 },
 }
 
+// Начинает выбранный раунд и вычисляет срок приёма решений по серверному времени.
 fn arm(tx: &Transaction<'_>, e: &Event, ordinal: i64) -> Result<()> {
     let seconds: i64 = tx.query_row(
         "SELECT writing_seconds FROM rounds WHERE competition_id=?1 AND ordinal=?2",
@@ -180,6 +183,7 @@ pub(in crate::admin) fn open_lobby(db: &Connection, id: i64) -> Result<()> {
     Ok(())
 }
 
+// Проверяет допустимость действий преподавателя для текущей фазы соревнования.
 pub fn control(db: &mut Connection, id: i64, command: Command) -> Result<()> {
     let tx = transaction(db)?;
     let e = event(&tx, id)?;
@@ -281,6 +285,7 @@ pub fn control(db: &mut Connection, id: i64, command: Command) -> Result<()> {
     Ok(())
 }
 
+// В той же транзакции закрывает приём решений и копирует последние версии исходников.
 pub fn freeze(tx: &Transaction<'_>, e: &Event) -> Result<()> {
     if tx.execute("UPDATE live_events SET phase='frozen',deadline_ms=NULL,paused_ms=NULL WHERE competition_id=?1 AND phase='writing'",[e.id])?==1 {
         tx.execute("INSERT INTO frozen_programs(competition_id,ordinal,contestant_id,revision,source,status)
@@ -315,6 +320,7 @@ pub fn draft(db: &Connection, id: i64, ordinal: i64, contestant: i64) -> Result<
         .optional()?.unwrap_or(Draft{revision:0,source:None,saved_ms:None,ready:false,error:None}))
 }
 
+// Принимает только актуальную редакцию от участника текущего раунда до истечения срока.
 pub fn save(db: &mut Connection, id: i64, token: Option<Uuid>, data: Save) -> Result<Draft> {
     if data.source.len() > Limits::default().source_bytes {
         return Err(Error::invalid("Исходник превышает 16 КиБ."));

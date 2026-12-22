@@ -1,3 +1,5 @@
+// Визуальный конструктор препятствий, еды, стартовых ячеек и цели.
+
 import { useLayoutEffect, useRef, useState, type PointerEvent } from "react";
 import { Eraser, Flag, Redo2, Undo2, WandSparkles } from "lucide-react";
 import type { Point } from "../api";

@@ -1,3 +1,5 @@
+// Главная страница с выбором тренировки, входа по коду и панели преподавателя.
+
 import { ArrowDown, ArrowRight, ArrowUpRight, GraduationCap } from "lucide-react";
 import { Brand } from "./Brand";
 import { ReturnLink } from "./live/Pages";

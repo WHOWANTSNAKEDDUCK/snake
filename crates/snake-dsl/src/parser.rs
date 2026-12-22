@@ -1,3 +1,5 @@
+//! Разбирает русский текст программы и подготавливает внутренние инструкции.
+
 use arena_core::Direction;
 
 use crate::{Diagnostic, ErrorKind, Features, Limits, Location, Program};
@@ -53,6 +55,7 @@ struct Line<'a> {
     end: Location,
 }
 
+// Разделяет текст на слова и строки, сохраняя координаты символов для сообщений об ошибках.
 fn lex(source: &str) -> (Vec<Line<'_>>, Location) {
     let start = Location { line: 1, column: 1 };
     let mut end = start;
@@ -201,6 +204,7 @@ impl<'a> Parser<'a> {
         Ok(index)
     }
 
+    // Адрес перехода становится известен после разбора всего соответствующего блока.
     fn patch(&mut self, index: usize) {
         let target = self.code.len();
         match &mut self.code[index].op {
@@ -227,6 +231,7 @@ impl<'a> Parser<'a> {
         )
     }
 
+    // Рекурсивный разбор блока позволяет вкладывать циклы и условия друг в друга.
     fn block(&mut self, depth: usize) -> Result<(), Diagnostic> {
         while let Some(word) = self.peek() {
             if matches!(word, "конец" | "иначе") {
@@ -367,6 +372,7 @@ impl<'a> Parser<'a> {
         Ok(())
     }
 
+    // Логические выражения разбираются по приоритету: отрицание, «и», затем «или».
     fn expression(&mut self, words: &mut Words<'a>) -> Result<(), Diagnostic> {
         self.conjunction(words)?;
         while let Some(location) = words.take("или") {

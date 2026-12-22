@@ -1,3 +1,5 @@
+// Вход преподавателя и навигация между соревнованиями, уровнями и историей.
+
 import { Brand } from "../Brand";
 import { useEffect, useRef, useState } from "react";
 import { BookOpen, Flag, LayoutDashboard, LogOut, Map, Plus } from "lucide-react";

@@ -1,3 +1,5 @@
+// Точка входа React: выбирает страницу приложения по адресу браузера.
+
 import { createRoot } from "react-dom/client";
 import { lazy, Suspense } from "react";
 import { Landing } from "./Landing";

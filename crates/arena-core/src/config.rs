@@ -1,3 +1,5 @@
+//! Проверка размеров поля, начальных тел змей и расположения объектов.
+
 use std::{collections::HashSet, fmt};
 
 use crate::{Board, BoardError, Position, SnakeConfig};

@@ -1,0 +1,30 @@
+crates/arena-core/src/arena.rs
+
+--- Строки 452–478 ---
+        for id in &moving_ids {
+            let snake = self
+                .snake_by_id(*id)
+                .expect("active ID was collected from this arena");
+            let requested = submitted.get(id).copied().unwrap_or(snake.direction);
+            let direction = if snake.len() > 1 && requested == snake.direction.opposite() {
+                snake.direction
+            } else {
+                requested
+            };
+            let target = snake.head().stepped(direction).unwrap_or(snake.head());
+            let grows =
+                self.retains_bodies() || self.food.iter().any(|food| food.position == target);
+            planned.insert(
+                *id,
+                PlannedMove {
+                    target,
+                    direction,
+                    grows,
+                    death: None,
+                },
+            );
+        }
+
+        self.mark_static_and_body_collisions(&moving_ids, &mut planned);
+        self.mark_head_collisions(&moving_ids, &mut planned);
+        self.mark_head_swaps(&moving_ids, &mut planned);

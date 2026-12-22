@@ -1,3 +1,5 @@
+// Форма соревнования: выбор уровней, вместимости и времени каждого раунда.
+
 import { useState } from "react";
 import { ArrowDown, ArrowUp, Plus, Save, Trash2 } from "lucide-react";
 import { adminRequest, difficulties, MAX_PLAYERS, type Competition, type CompetitionDraft, type Round, type SavedLevel } from "./model";

@@ -1,3 +1,5 @@
+//! Границы поля и хранение клеток с препятствиями.
+
 use std::collections::HashSet;
 
 use super::position::Position;

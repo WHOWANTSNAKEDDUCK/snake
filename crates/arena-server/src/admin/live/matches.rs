@@ -1,3 +1,5 @@
+//! Серверный цикл соревнования, запуск интерпретаторов и сохранение результатов раундов.
+
 use std::{
     cmp::Reverse,
     collections::BTreeMap,
@@ -11,6 +13,7 @@ use snake_dsl::{Interpreter, Limits, Program, step_arena};
 
 use super::{Error, Result, db, levels};
 
+// Хранит работающую арену, связь змеек с участниками и время следующего игрового шага.
 pub struct Active {
     pub arena: Arena,
     ids: BTreeMap<SnakeId, i64>,
@@ -42,6 +45,7 @@ struct Frozen {
     status: String,
 }
 
+// Находит раунды, которым требуется переход фазы или очередной игровой шаг.
 pub fn tick(conn: &mut Connection, active: &mut BTreeMap<i64, Active>) -> Result<()> {
     let ids = {
         let mut statement = conn.prepare(
@@ -95,6 +99,7 @@ fn advance(conn: &mut Connection, live: &mut BTreeMap<i64, Active>, id: i64) -> 
             tx.execute("UPDATE live_events SET phase='countdown',deadline_ms=?2 WHERE competition_id=?1 AND phase='frozen'",params![id,db::now()+3000])?;
             tx.commit()?;
         }
+        // После отсчёта создаём арену только для допущенных программ и распределяем старты по seed.
         "countdown" => {
             let mut entries = programs(conn, &e)?;
             let level = db::level(conn, &e)?.0;
@@ -206,6 +211,7 @@ fn persist_ineligible(conn: &Connection, e: &db::Event) -> Result<()> {
     Ok(())
 }
 
+// Рассчитывает места и сохраняет результаты вместе с завершением раунда в одной транзакции.
 fn persist(conn: &mut Connection, e: &db::Event, running: &Active) -> Result<()> {
     let snapshot = running.arena.snapshot();
     let result = snapshot
@@ -295,6 +301,7 @@ fn persist(conn: &mut Connection, e: &db::Event, running: &Active) -> Result<()>
             SnakeStatus::Alive if result.reason == MatchEndReason::StepLimit => "Лимит шагов",
             _ => "Матч завершён",
         };
+        // При ничьей делим сумму баллов занятых мест. Храним удвоенные баллы для точных половин.
         let points_twice = rules.map(|_| {
             if ranked {
                 (admitted + 1 - place) * 2 - (ties[&key(snake)] - 1)
@@ -382,6 +389,7 @@ pub struct Total {
     pub place: i64,
 }
 
+// Суммирует баллы завершённых раундов и назначает места с учётом ничьих.
 pub fn totals(conn: &Connection, e: &db::Event) -> Result<Vec<Total>> {
     let mut query=conn.prepare("WITH scores AS (
         SELECT c.id,c.name,COALESCE(SUM(COALESCE(r.points_twice, CASE WHEN r.place IS NOT NULL THEN 2*(?2+1-r.place) ELSE 0 END)),0) AS points

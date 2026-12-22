@@ -1,0 +1,39 @@
+web/src/Training.tsx
+
+--- Строки 19–19 ---
+  const nextLevel = levels[levels.findIndex(item => item.id === id) + 1];
+
+--- Строки 41–46 ---
+  function selectLevel(nextId: string) {
+    if (nextId === id) return;
+    focusLesson.current = true;
+    setLevel(undefined);
+    setId(nextId);
+  }
+
+--- Строки 78–78 ---
+          <Workspace key={competitive ? level.id + ":" + opponents : level.id} level={level} client={competitive ? client : api} onNext={nextLevel ? () => selectLevel(nextLevel.id) : undefined} />
+
+--- Строки 203–203 ---
+  const passed = session?.success && !stale;
+
+--- Строки 227–232 ---
+    <section className="panel arena-panel" aria-label="Тренировочная арена">
+      <div className="panel-heading"><h2><Flag size={17} /> Арена</h2>
+        {playing && <span className="pill active">Идёт прогон</span>}
+      </div>
+      <div className="arena-content">
+        {passed && <TrainingSuccess key={runNumber} onNext={onNext} />}
+
+--- Строки 288–298 ---
+function TrainingSuccess({ onNext }: { onNext?: () => void }) {
+  return <div className="training-success">
+    <span className="success-icon" aria-hidden="true">
+      <CheckCircle2 size={26} />
+      <span className="confetti">{confetti.map(([x, y, angle]) => <i key={x}
+        style={{ "--travel-x": x + "px", "--travel-y": y + "px", "--turn": angle + "deg" } as ConfettiStyle} />)}</span>
+    </span>
+    <strong role="status">Задание выполнено!</strong>
+    {onNext && <button className="live-primary" onClick={onNext}>Следующее задание <ArrowRight size={16} /></button>}
+  </div>;
+}

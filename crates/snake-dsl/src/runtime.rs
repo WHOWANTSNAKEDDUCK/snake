@@ -1,3 +1,5 @@
+//! Выполняет инструкции DSL, сохраняя позицию программы между игровыми шагами.
+
 use std::collections::{BTreeMap, HashMap};
 
 use arena_core::{
@@ -96,6 +98,7 @@ impl Interpreter {
             _ => {}
         }
 
+        // Проверки клеток используют наблюдение одного шага. Повторные запросы можно брать из кэша.
         let mut neighbors = [None; 4];
         let mut threats = [None; 4];
         for _ in 0..self.program.budget {
@@ -105,6 +108,7 @@ impl Interpreter {
             };
             self.pc += 1;
             match instruction.op {
+                // Команда движения завершает текущий вызов. Следующий вызов продолжит программу.
                 Op::Move(direction) => {
                     self.last_move = Some(instruction.location);
                     self.state = ExecutionState::Suspended;
@@ -199,6 +203,7 @@ impl Interpreter {
             self.state = ExecutionState::Finished;
             return Err(self.ended());
         }
+        // Цикл без движения ограничен бюджетом инструкций на один игровой шаг.
         let error = Diagnostic::new(
             ErrorKind::OperationBudget,
             self.location(),
@@ -252,6 +257,7 @@ pub struct TickReport {
 /// Собирает решения до изменения арены. Активная змейка без программы исключается.
 ///
 /// Для ручного шага разрешена пауза, как в игровом ядре.
+// Собирает решения всех активных интерпретаторов перед общим шагом ядра.
 pub fn step_arena(
     arena: &mut Arena,
     interpreters: &mut BTreeMap<SnakeId, Interpreter>,

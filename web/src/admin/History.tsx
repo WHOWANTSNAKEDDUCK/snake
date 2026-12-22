@@ -1,3 +1,5 @@
+// Просмотр истории соревнований, результатов, исходников и выгрузка таблиц.
+
 import { useEffect, useState } from "react";
 import { Archive, Copy, Download, Search } from "lucide-react";
 import { adminRequest, type Competition } from "./model";

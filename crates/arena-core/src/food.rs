@@ -1,3 +1,5 @@
+//! Размещение еды и воспроизводимый генератор случайных чисел.
+
 use std::collections::HashSet;
 
 use super::{board::Board, position::Position};

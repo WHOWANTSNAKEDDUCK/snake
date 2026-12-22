@@ -1,3 +1,5 @@
+// Типы JSON-ответов сервера и функции HTTP-запросов веб-клиента.
+
 export type Point = { x: number; y: number };
 export type Board = {
   width: number; height: number; tick: number;
