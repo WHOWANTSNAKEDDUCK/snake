@@ -28,7 +28,7 @@ use tokio::sync::Semaphore;
 use uuid::Uuid;
 
 use self::{levels::LevelDraft, store::CompetitionInput};
-use crate::training::{self, Scenario};
+use crate::training::{self, Lesson, LevelSummary, Scenario};
 
 const COOKIE: &str = "arena_admin_session";
 const SESSION_TTL: Duration = Duration::from_secs(8 * 60 * 60);
@@ -434,14 +434,51 @@ async fn delete_competition(
     Ok(StatusCode::NO_CONTENT)
 }
 
+// Публичные тренировки — неизменяемые одиночные шаблоны, а не карты преподавателя из БД.
+pub(super) fn training_lessons() -> Result<Vec<Lesson>> {
+    levels::catalog()
+        .filter(|(_, level)| level.competition.is_none() && level.players == 1)
+        .map(|(key, level)| {
+            let mut config = level.config().map_err(Error::invalid)?;
+            config.end_when_one_snake_remains = false;
+            config.starting_snakes[0].name = "Твоя змейка".into();
+            // В задании на очки нужно дожить до конца заданного числа ходов:
+            // ядро при этом сохраняет набранные очки и сообщает об успехе.
+            if config.training_objective.is_none() {
+                config.training_objective =
+                    Some(arena_core::TrainingObjective::Steps(level.max_steps));
+            }
+            Ok(Lesson {
+                level: LevelSummary {
+                    id: key.into(),
+                    difficulty: level.difficulty_label().into(),
+                    criterion: level.criterion(),
+                    title: level.title.clone(),
+                    description: level.description.clone(),
+                    max_steps: level.max_steps,
+                    starter: String::new(),
+                },
+                solution: Some(level.starter.clone()),
+                scenario: Scenario {
+                    config,
+                    seed: u64::from(level.seed),
+                    features: level.features(),
+                    rules: None,
+                    opponents: false,
+                },
+            })
+        })
+        .collect()
+}
+
 pub(super) fn competitive_practice(id: &str, opponents: usize) -> Option<Scenario> {
-    let index = match id {
-        "contest-food" => 0,
-        "contest-survival" => 1,
-        "contest-territory" => 2,
-        _ => return None,
-    };
-    let (_, level) = levels::competition_catalog().nth(index)?;
+    if !matches!(
+        id,
+        "contest-food" | "contest-survival" | "contest-territory"
+    ) {
+        return None;
+    }
+    let (_, level) = levels::competition_catalog().find(|(key, _)| *key == id)?;
     let mut config = level.config().ok()?;
     let seed = u64::from(level.seed);
     levels::shuffled_starts(&mut config, seed);

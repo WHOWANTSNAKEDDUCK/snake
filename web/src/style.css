@@ -110,6 +110,7 @@ canvas { width: 100%; height: auto; display: block; }
 .speed select { min-height: 30px; margin-left: auto; }
 .stale { background: #fff3da; color: #744f17; border-radius: 7px; padding: 8px; margin: 0 0 8px; font-size: 13px; }
 .sync { margin-bottom: 8px; }
+.mobile-workspace-nav, .mobile-arena-report { display: none; }
 .load-error { padding: 12px; border: 1px solid #d5a5a5; color: #962e38; border-radius: 8px; background: white; }
 @media (max-width: 1040px) {
   .reference-body { max-height: 320px; }
@@ -124,12 +125,29 @@ canvas { width: 100%; height: auto; display: block; }
   .workspace .command-list button { min-height: 34px; }
   .level-select { max-width: 100%; }
   .board-frame { max-width: 100%; }
+  .mobile-workspace-nav {
+    display: flex; position: sticky; top: 0; z-index: 20; align-items: center; gap: 6px;
+    padding: 6px; margin-bottom: 4px; background: #f4f6f2;
+    border: 1px solid var(--border); border-radius: var(--control-radius);
+    box-shadow: 0 3px 8px #1d2c2514;
+  }
+  .mobile-workspace-nav button { flex: 1; min-width: 0; padding: 6px; min-height: 40px; }
+  #workspace-editor, #workspace-arena { scroll-margin-top: 68px; }
+  .report-at-arena { display: none; }
+  .mobile-arena-report {
+    display: block; margin: 8px 0 0; padding: 9px 10px; font-size: 13px;
+    line-height: 1.4; overflow-wrap: anywhere; border-radius: var(--control-radius);
+    background: #f1f5ef; color: var(--muted);
+  }
+  .mobile-arena-report.error { background: #fcecef; color: #962e38; }
 }
 
-.training-opponents { display: flex; flex-wrap: wrap; align-items: start; gap: 10px 20px; margin-bottom: 14px; }
-.training-opponents input { width: 70px; padding: 6px; border: 1px solid var(--border); border-radius: var(--control-radius); }
-.training-opponents summary { padding-block: 7px; }
-.training-opponents pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.training-solution { margin: 0 12px 12px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--control-radius); }
+.training-solution summary { cursor: pointer; font-weight: 600; }
+.training-solution summary span:last-child, .training-solution[open] summary span:first-child { display: none; }
+.training-solution[open] summary span:last-child { display: inline; }
+.training-solution p { margin: 8px 0; font-size: .875rem; }
+.training-solution pre { padding: 10px; white-space: pre-wrap; overflow-wrap: anywhere; border-radius: var(--control-radius); background: #192825; color: #e7f4e8; margin: 0; }
 .training-success {
   position: relative; isolation: isolate; overflow: hidden; display: flex; flex-wrap: wrap;
   align-items: center; gap: 8px 10px; margin-bottom: 12px; padding: 12px; border-radius: var(--control-radius);

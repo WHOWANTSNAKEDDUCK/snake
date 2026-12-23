@@ -5,9 +5,9 @@ import { FlaskConical, Save } from "lucide-react";
 import type { LevelDetail } from "../api";
 import { Workspace } from "../Training";
 import { MapEditor } from "./MapEditor";
-import { adminRequest, difficulties, mapIssue, previewClient, previewDetail, MAX_PLAYERS, competitionModes, type CompetitionRules, type Mode, type Draft, type SavedLevel } from "./model";
+import { adminRequest, defaultRules, difficulties, mapIssue, previewClient, previewDetail, MAX_PLAYERS, competitionModes, type CompetitionRules, type Mode, type Draft, type SavedLevel } from "./model";
 
-type Numeric = "writing_seconds" | "players" | "length" | "max_steps" | "ticks_per_second" | "seed" | "food_target";
+type Numeric = "writing_seconds" | "players" | "length" | "max_steps" | "ticks_per_second";
 
 export function LevelForm({ initial, id, template, onSaved, onDirty, onBusy, onClose, onNew }: {
   initial: Draft; id?: number; template?: boolean; onSaved: (level: SavedLevel) => void;
@@ -36,6 +36,7 @@ export function LevelForm({ initial, id, template, onSaved, onDirty, onBusy, onC
 
   async function submit(action: "save" | "preview") {
     if (busy) return;
+    if (!draft.competition) { setError("Выбери соревновательный режим."); return; }
     if (!draft.title.trim() || !draft.description.trim() || issue) {
       setError(issue || "Укажи название и описание задания.");
       return;
@@ -55,7 +56,11 @@ export function LevelForm({ initial, id, template, onSaved, onDirty, onBusy, onC
 
   const number = (name: string, field: Numeric, min: number, max: number) => (
     <label key={field}>{name}<input type="number" min={min} max={max} value={Number.isNaN(draft[field]) ? "" : draft[field]}
-      onChange={event => change({ [field]: event.target.valueAsNumber })} /></label>
+      onChange={event => {
+        const value = event.target.valueAsNumber;
+        change(field === "players" && Number.isInteger(value) && value >= 2 && value < draft.starts.length
+          ? { players: value, starts: draft.starts.slice(0, value) } : { [field]: value });
+      }} /></label>
   );
   const flag = (name: string, field: "loops" | "conditions" | "logic" | "last_survivor", disabled = false) => (
     <label className="check-label"><input type="checkbox" checked={draft[field]} disabled={disabled}
@@ -63,20 +68,18 @@ export function LevelForm({ initial, id, template, onSaved, onDirty, onBusy, onC
   );
 
   const rules = draft.competition;
-  function selectMode(mode: Mode | "") {
-    if (!mode) { change({ competition: null, conditions: draft.difficulty === "advanced" && draft.conditions }); return; }
-    const initial = mode === "food_hunt" ? 20 : mode === "survival" ? 15 : 0;
-    change({ objective: { kind: "score" }, conditions: draft.difficulty !== "beginner", food: mode === "territory" ? [] : draft.food,
-      competition: { mode, length_advantage: true, food_initial: initial, food_minimum: Math.floor(initial / 2),
-        food_maximum: initial ? initial + 5 : 0, food_period: 8, energy: mode === "survival" ? 100 : null,
-        respawn_delay: mode === "food_hunt" ? 5 : null, food_goal: null } });
+  function selectMode(mode: Mode) {
+    const freeCells = draft.width * draft.height - draft.obstacles.length - draft.players * draft.length;
+    change({ objective: { kind: "score" }, food_target: 0, refill_food: false, last_survivor: false,
+      food: mode === "territory" ? [] : draft.food,
+      competition: { ...defaultRules(mode, freeCells, draft.food.length), length_advantage: rules?.length_advantage ?? true } });
   }
   function updateRules(data: Partial<CompetitionRules>) {
     if (rules) change({ competition: { ...rules, ...data } });
   }
   const ruleNumber = (label: string, field: Exclude<keyof CompetitionRules, "mode" | "length_advantage">, min = 0, max = 5000) => (
     <label key={field}>{label}<input type="number" min={min} max={max} value={rules?.[field] ?? ""}
-      onChange={event => updateRules({ [field]: event.target.value === "" ? null : event.target.valueAsNumber })} /></label>
+      onChange={event => updateRules({ [field]: event.target.value === "" && ["energy", "respawn_delay", "food_goal"].includes(field) ? null : event.target.valueAsNumber })} /></label>
   );
 
   if (preview) return <div className="preview-page">
@@ -88,10 +91,10 @@ export function LevelForm({ initial, id, template, onSaved, onDirty, onBusy, onC
   </div>;
 
   return <div>
-    <div className="section-lead"><div><h1>{savedId ? "Редактирование уровня" : template ? "Готовый уровень" : "Новый уровень"}</h1>
-      {template && !savedId && <p>Изменения сохраняются в «Мои уровни» как отдельная карта.</p>}</div>
+    <div className="section-lead"><div><h1>{savedId ? "Редактирование карты" : template ? "Готовая карта" : "Новая карта"}</h1>
+      {template && !savedId && <p>Изменения сохраняются в «Мои карты» как отдельная карта.</p>}</div>
       <div className="action-row">
-        <button type="button" disabled={busy} onClick={onClose}>К списку уровней</button>
+        <button type="button" disabled={busy} onClick={onClose}>К списку карт</button>
         <button type="button" disabled={busy} onClick={onNew}>Создать новый</button>
         <button type="button" disabled={busy || !dirty} onClick={() => {
           if (window.confirm("Отменить несохранённые изменения?")) {
@@ -99,19 +102,19 @@ export function LevelForm({ initial, id, template, onSaved, onDirty, onBusy, onC
           }
         }}>Отменить изменения</button>
         <button type="button" disabled={busy} onClick={() => void submit("preview")}><FlaskConical size={17} /> Предпросмотр</button>
-        <button type="button" className="admin-primary" disabled={busy} onClick={() => void submit("save")}><Save size={17} /> {template && !savedId ? "Сохранить копию" : "Сохранить уровень"}</button></div></div>
+        <button type="button" className="admin-primary" disabled={busy} onClick={() => void submit("save")}><Save size={17} /> {template && !savedId ? "Сохранить копию" : "Сохранить карту"}</button></div></div>
     {error && <p role="alert" className="admin-alert">{error}</p>}
-    {saved && <p role="status" className="admin-success">Уровень сохранён.</p>}
+    {saved && <p role="status" className="admin-success">Карта сохранена.</p>}
     {issue && <p className="admin-note" role="status">{issue}</p>}
     <div className="constructor-grid" inert={busy}>
       <MapEditor key={mapVersion} draft={draft} change={change} />
       <div className="level-settings">
         <section className="panel"><div className="panel-heading"><h2>Задание</h2></div>
           <div className="admin-fields">
-            <label>Название уровня<input value={draft.title} maxLength={80} onChange={event => change({ title: event.target.value })} /></label>
+            <label>Название карты<input value={draft.title} maxLength={80} onChange={event => change({ title: event.target.value })} /></label>
             <label>Описание задания<textarea rows={3} value={draft.description} maxLength={3000} onChange={event => change({ description: event.target.value })} /></label>
             <div className="form-grid">
-              <label>Сложность<select value={draft.difficulty} onChange={event => {
+              <label>Сложность языка<select value={draft.difficulty} onChange={event => {
                 const difficulty = event.target.value as Draft["difficulty"];
                 change({ difficulty, loops: difficulty !== "beginner", conditions: difficulty === "advanced" || (Boolean(rules) && difficulty === "intermediate"), logic: difficulty === "advanced" });
               }}>{Object.entries(difficulties).map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></label>
@@ -125,21 +128,14 @@ export function LevelForm({ initial, id, template, onSaved, onDirty, onBusy, onC
         </section>
         <section className="panel"><div className="panel-heading"><h2>Правила арены</h2></div>
           <div className="admin-fields">
-            <label>Режим<select value={rules?.mode ?? ""} onChange={event => selectMode(event.target.value as Mode | "")}>
-              <option value="">Учебные правила</option>
+            <label>Режим<select value={rules?.mode ?? "food_hunt"} onChange={event => selectMode(event.target.value as Mode)}>
               {Object.entries(competitionModes).map(([id,[label]]) => <option key={id} value={id}>{label}</option>)}
             </select></label>
             {rules && <small>{competitionModes[rules.mode][1]}</small>}
             <div className="form-grid">
-              {number("Участники", "players", 1, MAX_PLAYERS)}{number("Длина змейки", "length", 1, 12)}
+              {number("Вместимость карты", "players", 2, MAX_PLAYERS)}{number("Длина змейки", "length", 1, 12)}
               {number("Лимит шагов", "max_steps", 1, 5000)}{number("Шагов в секунду", "ticks_per_second", 1, 20)}
-              {number("Число для повторяемости матча", "seed", 0, 4294967295)}
-              {!rules && <label>Завершение<select value={draft.objective.kind} onChange={event => {
-                change({ objective: event.target.value === "reach" ? { kind: "reach", cell: null }
-                  : event.target.value === "food" ? { kind: "food", count: 1 } : { kind: "score" } });
-              }}><option value="score">Лимит шагов / очки</option><option value="reach">Достичь цели</option><option value="food">Собрать еду</option></select></label>}
-              {draft.objective.kind === "food" && <label>Еды для цели<input type="number" min={1} max={100}
-                value={Number.isNaN(draft.objective.count) ? "" : draft.objective.count} onChange={event => change({ objective: { kind: "food", count: event.target.valueAsNumber } })} /></label>}
+              <small>Стартов на карте: {draft.starts.length} / {draft.players}.</small>
             </div>
             {rules ? <>
               <label>Столкновение головами<select value={String(rules.length_advantage)} onChange={event => updateRules({ length_advantage: event.target.value === "true" })}>
@@ -162,11 +158,7 @@ export function LevelForm({ initial, id, template, onSaved, onDirty, onBusy, onC
                 {rules.respawn_delay !== null && ruleNumber("Задержка возрождения, шаги", "respawn_delay", 1)}
                 {ruleNumber("Цель по еде, необязательно", "food_goal", 1)}
               </>}
-            </> : <>
-            {flag("Завершить матч, когда останется одна змейка", "last_survivor")}
-            <label className="check-label"><input type="checkbox" checked={draft.refill_food} onChange={event => change({ refill_food: event.target.checked, food_target: event.target.checked ? 1 : 0 })} />Пополнять еду</label>
-            {draft.refill_food && number("Целевое количество еды", "food_target", 1, 100)}
-            <small>При лимите шагов ядро сравнивает выживших по очкам, затем по длине. Равенство означает ничью.</small></>}
+            </> : null}
           </div>
         </section>
       </div>

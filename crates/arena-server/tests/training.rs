@@ -64,7 +64,7 @@ async fn levels_serve_the_right_commands_and_accept_working_solutions() {
     let app = app();
     let (status, levels) = request(&app, "GET", "/levels", None).await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(levels.as_array().unwrap().len(), 6);
+    assert_eq!(levels.as_array().unwrap().len(), 10);
     let solutions = [
         ("first", "вправо\nвправо\nвправо\nвправо", 4, 0, 4),
         (
@@ -177,4 +177,235 @@ async fn sessions_are_independent_and_restart_uses_new_source() {
         StatusCode::NOT_FOUND
     );
     assert_eq!(request(&app, "GET", &b, None).await.0, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn all_ten_individual_lessons_have_hidden_working_solutions() {
+    let app = app();
+    let (status, levels) = request(&app, "GET", "/levels", None).await;
+    assert_eq!(status, StatusCode::OK);
+    let levels = levels.as_array().unwrap();
+    let ids: Vec<_> = levels
+        .iter()
+        .map(|level| level["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        ids,
+        [
+            "first",
+            "road-to-goal",
+            "lower-detour",
+            "route",
+            "repeat-route",
+            "two-turns",
+            "food",
+            "maze",
+            "food-hunt",
+            "three-berries",
+        ]
+    );
+    for level in levels {
+        let id = level["id"].as_str().unwrap();
+        assert_eq!(level["starter"], "");
+        assert!(level.get("solution").is_none());
+        let (status, detail) = request(&app, "GET", &format!("/levels/{id}"), None).await;
+        assert_eq!(status, StatusCode::OK, "{id}");
+        assert_eq!(detail["starter"], "", "{id}");
+        assert_eq!(
+            detail["board"]["snakes"].as_array().unwrap().len(),
+            1,
+            "{id}"
+        );
+        let solution = detail["solution"]
+            .as_str()
+            .filter(|source| !source.trim().is_empty())
+            .unwrap_or_else(|| panic!("missing solution for {id}"));
+        let (status, checked) =
+            request(&app, "POST", &format!("/levels/{id}/check"), Some(solution)).await;
+        assert_eq!(status, StatusCode::OK, "{id}: {checked}");
+        let session = start(&app, id, solution).await;
+        let mut result = Value::Null;
+        for _ in 0..detail["max_steps"].as_u64().unwrap() {
+            let (status, view) = request(&app, "POST", &format!("{session}/step"), None).await;
+            assert_eq!(status, StatusCode::OK, "{id}");
+            if view["finished"] == true {
+                result = view;
+                break;
+            }
+        }
+        assert_eq!(result["success"], true, "{id}: {result}");
+        assert!(result["collision"].is_null(), "{id}: {result}");
+        assert!(result["diagnostic"].is_null(), "{id}: {result}");
+        if id == "food-hunt" {
+            assert_eq!(detail["score_mode"], false);
+            assert!(result["board"]["tick"].as_u64().unwrap() <= 8);
+            assert_eq!(result["board"]["snakes"][0]["food_eaten"], 4);
+        }
+        if id == "repeat-route" {
+            assert_eq!(result["board"]["tick"], 6);
+            assert_eq!(detail["goal"], json!({"x":4,"y":5}));
+        }
+        assert_eq!(
+            request(&app, "DELETE", &session, None).await.0,
+            StatusCode::NO_CONTENT
+        );
+    }
+}
+
+#[tokio::test]
+async fn staircase_requires_turns_and_food_hunt_requires_collecting_berries() {
+    let app = app();
+    let route = start(
+        &app,
+        "repeat-route",
+        "повторить 5 раз\nвправо\nконец\nповторить 3 раз\nвниз\nконец",
+    )
+    .await;
+    let (_, first) = request(&app, "POST", &format!("{route}/step"), None).await;
+    assert_eq!(first["finished"], false);
+    let (_, second) = request(&app, "POST", &format!("{route}/step"), None).await;
+    assert_eq!(second["finished"], true);
+    assert_eq!(second["success"], false);
+    assert!(second["collision"].is_string());
+
+    // Прожить восемь ходов, не собрав ни одной ягоды, недостаточно.
+    let hunt = start(
+        &app,
+        "food-hunt",
+        "повторить 3 раз\nвниз\nконец\nповторить 5 раз\nвправо\nконец",
+    )
+    .await;
+    let mut result = Value::Null;
+    for _ in 0..8 {
+        let (status, view) = request(&app, "POST", &format!("{hunt}/step"), None).await;
+        assert_eq!(status, StatusCode::OK);
+        result = view;
+    }
+    assert_eq!(result["board"]["tick"], 8);
+    assert_eq!(result["board"]["snakes"][0]["alive"], true);
+    assert_eq!(result["board"]["snakes"][0]["food_eaten"], 0);
+    assert_eq!(result["finished"], true);
+    assert_eq!(result["success"], false);
+    assert!(result["collision"].is_null());
+    assert!(result["diagnostic"].is_null());
+}
+
+#[tokio::test]
+async fn saved_custom_educational_maps_are_hidden_but_remain_in_admin() {
+    const PASSWORD: &str = "тестовый пароль для каталога тренировок";
+    let app = router(Arc::new(
+        AdminStore::open(None, Some(PASSWORD), false).unwrap(),
+    ));
+    let login = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/admin/login")
+                .header("content-type", "application/json")
+                .header("x-arena-admin", "1")
+                .body(Body::from(json!({"password": PASSWORD}).to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(login.status(), StatusCode::OK);
+    let cookie = login.headers()["set-cookie"]
+        .to_str()
+        .unwrap()
+        .split(';')
+        .next()
+        .unwrap()
+        .to_owned();
+
+    let custom = json!({
+        "title":"Учебная карта преподавателя", "description":"Индивидуальный маршрут",
+        "difficulty":"beginner", "loops":false, "conditions":false, "logic":false,
+        "starter":"вправо", "writing_seconds":120, "width":10, "height":7, "players":2,
+        "length":2, "max_steps":20, "ticks_per_second":4, "food_target":0,
+        "refill_food":false, "seed":42, "last_survivor":false, "competition":null,
+        "objective":{"kind":"reach","cell":{"x":4,"y":2}},
+        "obstacles":[], "food":[],
+        "starts":[{"cell":{"x":1,"y":2},"direction":"right"}, {"cell":{"x":8,"y":4},"direction":"left"}]
+    });
+    let created = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/admin/levels")
+                .header("content-type", "application/json")
+                .header("x-arena-admin", "1")
+                .header("cookie", &cookie)
+                .body(Body::from(custom.to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(created.status(), StatusCode::CREATED);
+    let saved: Value =
+        serde_json::from_slice(&to_bytes(created.into_body(), 128 * 1024).await.unwrap()).unwrap();
+    let id = format!("custom-{}", saved["id"].as_i64().unwrap());
+    let (_, levels) = request(&app, "GET", "/levels", None).await;
+    assert_eq!(levels.as_array().unwrap().len(), 10);
+    assert!(
+        levels
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|level| level["id"] != id)
+    );
+    for (method, tail, source) in [
+        ("GET", "", None),
+        ("POST", "/check", Some("вправо")),
+        ("POST", "/sessions", Some("вправо")),
+    ] {
+        assert_eq!(
+            request(&app, method, &format!("/levels/{id}{tail}"), source)
+                .await
+                .0,
+            StatusCode::NOT_FOUND
+        );
+    }
+
+    // Учитель по-прежнему может открыть сохранённую карту и проверить её отдельно.
+    let admin_level = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri(format!(
+                    "/api/admin/levels/{}",
+                    saved["id"].as_i64().unwrap()
+                ))
+                .header("x-arena-admin", "1")
+                .header("cookie", &cookie)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(admin_level.status(), StatusCode::OK);
+    let preserved: Value =
+        serde_json::from_slice(&to_bytes(admin_level.into_body(), 128 * 1024).await.unwrap())
+            .unwrap();
+    assert_eq!(preserved, saved);
+    let preview = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/admin/preview")
+                .header("content-type", "application/json")
+                .header("x-arena-admin", "1")
+                .header("cookie", &cookie)
+                .body(Body::from(custom.to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(preview.status(), StatusCode::OK);
+    let detail: Value =
+        serde_json::from_slice(&to_bytes(preview.into_body(), 128 * 1024).await.unwrap()).unwrap();
+    assert_eq!(detail["starter"], "вправо");
+    assert_eq!(detail["board"]["snakes"].as_array().unwrap().len(), 2);
 }

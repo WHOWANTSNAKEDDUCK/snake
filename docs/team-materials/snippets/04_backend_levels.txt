@@ -1,6 +1,6 @@
 crates/arena-server/src/admin/levels.rs
 
---- Строки 218–230 ---
+--- Строки 232–252 ---
     pub fn config(&self) -> Result<ArenaConfig, String> {
         if !(1..=80).contains(&self.title.trim().chars().count())
             || !(1..=3000).contains(&self.description.trim().chars().count())
@@ -10,12 +10,20 @@ crates/arena-server/src/admin/levels.rs
         if !(4..=40).contains(&self.width) || !(4..=40).contains(&self.height) {
             return Err("Ширина и высота должны быть от 4 до 40 клеток.".into());
         }
-        if !(1..=arena_core::config::MAX_SNAKES).contains(&self.players)
+        let minimum = if self.competition.is_some() { 2 } else { 1 };
+        if !(minimum..=arena_core::config::MAX_SNAKES).contains(&self.players)
             || self.starts.len() != self.players
         {
-            return Err("Укажи от 1 до 30 участников и ровно один старт на каждого.".into());
+            return Err(format!(
+                "Укажи от {minimum} до 30 участников и ровно один старт на каждого."
+            ));
+        }
+        if !(1..=12).contains(&self.length)
+            || !(1..=5000).contains(&self.max_steps)
+            || !(1..=20).contains(&self.ticks_per_second)
+            || !(10..=7200).contains(&self.writing_seconds)
 
---- Строки 262–278 ---
+--- Строки 279–295 ---
         if self.starts.iter().any(|start| !self.contains(start.cell)) {
             return Err("Стартовая позиция за границей поля.".into());
         }

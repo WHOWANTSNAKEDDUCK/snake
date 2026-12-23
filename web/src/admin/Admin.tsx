@@ -9,15 +9,15 @@ import { Conduct } from "../live/Conduct";
 import { History } from "./History";
 import { History as HistoryIcon } from "lucide-react";
 import { LevelForm } from "./LevelForm";
-import { adminRequest, blankLevel, difficulties, statusLabels, type Competition, type Draft, type SavedLevel } from "./model";
+import { adminRequest, blankLevel, competitionModes, difficulties, isCompetitionMap, statusLabels, type Competition, type Draft, type SavedLevel } from "./model";
 import "./admin.css";
 
 type Page = "overview" | "competitions" | "constructor" | "library" | "history";
 const navigation = [
   { page: "overview", label: "Обзор", Icon: LayoutDashboard },
   { page: "competitions", label: "Соревнования", Icon: Flag },
-  { page: "constructor", label: "Конструктор уровней", Icon: Map },
-  { page: "library", label: "Библиотека уровней", Icon: BookOpen },
+  { page: "constructor", label: "Конструктор карт", Icon: Map },
+  { page: "library", label: "Библиотека карт", Icon: BookOpen },
   { page: "history", label: "История", Icon: HistoryIcon },
 ] as const;
 
@@ -78,8 +78,8 @@ function Dashboard({ onLogout }: { onLogout: () => void }) {
   const leaving = useRef(false);
   const sequence = useRef(0);
   const [competitionForm, setCompetitionForm] = useState<{ original?: Competition; levelId?: number }>();
-  const templates = levels.filter(level => level.template_key);
-  const customLevels = levels.filter(level => !level.template_key);
+  const templates = levels.filter(level => level.template_key && isCompetitionMap(level));
+  const customLevels = levels.filter(level => !level.template_key && level.competition);
 
   useEffect(() => {
     let active = true;
@@ -109,6 +109,16 @@ function Dashboard({ onLogout }: { onLogout: () => void }) {
     const timer = window.setInterval(refresh, 5000);
     return () => { active = false; window.clearInterval(timer); };
   }, [page, conduct, busy]);
+
+  useEffect(() => {
+    if (busy || page !== "library") return;
+    let active = true;
+    const refresh = () => adminRequest<SavedLevel[]>("/levels").then(value => {
+      if (active) setLevels(value);
+    }).catch(() => undefined);
+    const timer = window.setInterval(refresh, 5000);
+    return () => { active = false; window.clearInterval(timer); };
+  }, [page, busy]);
 
   function allowLeave() {
     return !formBusy && (!formDirty || window.confirm("На карте есть несохранённые изменения. Выйти без сохранения?"));
@@ -181,11 +191,11 @@ function Dashboard({ onLogout }: { onLogout: () => void }) {
               </div>
             </section>
             <section className="panel overview-card">
-              <h2><Map size={19} /> Уровни</h2>
+              <h2><Map size={19} /> Соревновательные карты</h2>
               <strong>{templates.length} готовых</strong>
               <div className="action-row">
                 <button onClick={() => navigate("library")}>Открыть библиотеку</button>
-                <button onClick={() => openLevel()}><Plus size={16} /> Создать уровень</button>
+                <button onClick={() => openLevel()}><Plus size={16} /> Создать карту</button>
               </div>
             </section>
           </div>
@@ -194,13 +204,13 @@ function Dashboard({ onLogout }: { onLogout: () => void }) {
           onSaved={upsert} onDirty={setFormDirty} onBusy={setFormBusy} onClose={() => navigate("library")} onNew={() => openLevel()} />}
         {page === "history" && <History onChange={() => { void adminRequest<Competition[]>("/competitions").then(setCompetitions).catch(error=>setError(error.message)); }} />}
         {page === "library" && <>
-          <div className="section-lead"><div><h1>Библиотека уровней</h1><p>Выбери готовую карту для раунда или сделай редактируемую копию.</p></div>
-            <button className="admin-primary" onClick={() => openLevel()}><Plus size={17} /> Создать уровень</button></div>
-          <section className="panel resource-list"><div className="panel-heading"><h2>Мои уровни</h2></div>
-            {!customLevels.length && <p className="empty-text">Сохранённых уровней пока нет.</p>}
+          <div className="section-lead"><div><h1>Соревновательные карты</h1><p>Выбери общую карту для раунда или создай свою. Учебные задания доступны в <a href="/training">тренировке</a>.</p></div>
+            <button className="admin-primary" onClick={() => openLevel()}><Plus size={17} /> Создать карту</button></div>
+          <section className="panel resource-list"><div className="panel-heading"><h2>Мои карты</h2></div>
+            {!customLevels.length && <p className="empty-text">Сохранённых карт пока нет.</p>}
             {customLevels.map(level => <div className="resource-row" key={level.id}><div>
-              <strong>{level.title}</strong><small>{difficulties[level.difficulty]} · {level.width} × {level.height} · участников: {level.players}</small>
-            </div><div className="action-row"><button disabled={busy} onClick={() => void perform(async () => {
+              <strong>{level.title}</strong><small>{level.competition && competitionModes[level.competition.mode][0]} · {difficulties[level.difficulty]} · {level.width} × {level.height} · до {level.players} чел.</small>
+            </div><div className="action-row"><button disabled={busy || !isCompetitionMap(level)} onClick={() => newCompetition(level.id)}>Использовать</button><button disabled={busy} onClick={() => void perform(async () => {
               const { id, template_key: _templateKey, ...draft } = await adminRequest<SavedLevel>("/levels/" + level.id);
               openLevel(draft, id);
             })}>Открыть</button><button disabled={busy} onClick={() => {
@@ -208,11 +218,11 @@ function Dashboard({ onLogout }: { onLogout: () => void }) {
               void perform(async () => { await adminRequest("/levels/" + level.id, "DELETE"); setLevels(all => all.filter(item => item.id !== level.id)); setNotice("Уровень удалён."); });
             }}>Удалить</button></div></div>)}
           </section>
-          <section className="panel resource-list"><div className="panel-heading"><h2>Готовые уровни</h2><span>{templates.length}</span></div>
+          <section className="panel resource-list"><div className="panel-heading"><h2>Готовые карты</h2><span>{templates.length}</span></div>
             {templates.map(({ id, template_key: _templateKey, ...template }) => <div className="resource-row" key={id}><div><strong>{template.title}</strong>
-              <small>{difficulties[template.difficulty]} · до {template.players} чел.</small><small>{template.description}</small></div>
+              <small>{template.competition && competitionModes[template.competition.mode][0]} · {difficulties[template.difficulty]} · {template.width} × {template.height} · до {template.players} чел.</small><small>{template.description}</small></div>
               <div className="action-row"><button onClick={() => newCompetition(id)}>Использовать</button>
-                <button onClick={() => openLevel(template, undefined, true)}>Открыть в конструкторе</button></div>
+                <button onClick={() => openLevel(template, undefined, true)}>Посмотреть / редактировать</button></div>
             </div>)}
           </section>
         </>}
@@ -228,7 +238,7 @@ function Dashboard({ onLogout }: { onLogout: () => void }) {
               <button className="admin-primary" onClick={() => newCompetition()}><Plus size={17} /> Создать соревнование</button></div>
             <section className="panel resource-list">
               <div className="panel-heading resource-head"><h2>Название</h2><span>Код и статус</span><span>Действия</span></div>
-              {!competitions.length && <p className="empty-text">Соревнований пока нет. Создай первое и добавь уровень из библиотеки.</p>}
+              {!competitions.length && <p className="empty-text">Соревнований пока нет. Создай первое и добавь карту из библиотеки.</p>}
               {competitions.map(event => <div className="resource-row competition-row" key={event.id}>
                 <div><strong>{event.title}</strong><small>Раундов: {event.rounds.length} · участников: {event.players}</small></div>
                 <div className="event-status"><code>{event.code}</code><span className={"pill " + (event.status === "ready" ? "active" : "")}>{statusLabels[event.status]}</span></div>

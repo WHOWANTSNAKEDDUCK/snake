@@ -1,8 +1,8 @@
 // Каталог тренировок и общее рабочее место с редактором, справочником и ареной.
 
-import { useMemo, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, BookOpen, Check, ChevronDown, CheckCircle2, CodeXml, Flag, Gauge, Play, Pause, RotateCcw, SkipForward, Square } from "lucide-react";
-import { api, requestJson, RequestError, type Command, type Diagnostic, type Level, type LevelDetail, type Session, type TrainingClient } from "./api";
+import { api, RequestError, type Command, type Diagnostic, type Level, type LevelDetail, type Session, type TrainingClient } from "./api";
 import { Brand } from "./Brand";
 import { ArenaCanvas } from "./Canvas";
 import { Editor, type EditorHandle } from "./Editor";
@@ -13,17 +13,9 @@ export function Training() {
   const [level, setLevel] = useState<LevelDetail>();
   const [error, setError] = useState("");
   const [retry, setRetry] = useState(0);
-  const [opponents, setOpponents] = useState(0);
-  const [botSources, setBotSources] = useState<[string, string][]>([]);
-  const [examplesError, setExamplesError] = useState("");
   const heading = useRef<HTMLHeadingElement>(null);
   const focusLesson = useRef(false);
   const nextLevel = levels[levels.findIndex(item => item.id === id) + 1];
-  const competitive = id.startsWith("contest-");
-  const client = useMemo(() => ({
-    ...api, create: (levelId: string, source: string) => requestJson<Session>(
-      "/api/training/levels/" + levelId + "/sessions", "POST", { source, opponents }),
-  }), [opponents]);
   useEffect(() => {
     let active = true;
     setError("");
@@ -67,34 +59,35 @@ export function Training() {
       </div>
       {error ? <div className="load-error" role="alert">{error} <button onClick={() => setRetry(retry + 1)}>Повторить</button></div>
         : level ? <>
-          {competitive && <div className="training-opponents">
-            <label>Соперники <input type="number" min={0} max={29} value={opponents}
-              onChange={event => setOpponents(Math.max(0, Math.min(29, Math.trunc(Number(event.target.value)) || 0)))} list="opponent-counts" /></label>
-            <datalist id="opponent-counts">{[0, 1, 3, 7, 15, 29].map(count => <option key={count} value={count} />)}</datalist>
-            <details onToggle={event => { if (event.currentTarget.open && !botSources.length) void api.opponents().then(sources => { setBotSources(sources); setExamplesError(""); }).catch(() => setExamplesError("Не удалось загрузить примеры. Открой список ещё раз.")); }}>
-              <summary>Алгоритмы соперников</summary>
-              {examplesError && <p role="status">{examplesError}</p>}
-              {botSources.map(([title, source]) => <details key={title}><summary>{title}</summary><pre>{source}</pre></details>)}
-            </details>
-          </div>}
-          <Workspace key={competitive ? level.id + ":" + opponents : level.id} level={level} client={competitive ? client : api} onNext={nextLevel ? () => selectLevel(nextLevel.id) : undefined} />
+          <Workspace key={level.id} level={level} standaloneTraining onNext={nextLevel ? () => selectLevel(nextLevel.id) : undefined} />
         </> : <p role="status">Загружаем тренировку…</p>}
     </main>
   </>;
 }
 
-function readDraft(level: LevelDetail) {
-  try { return localStorage.getItem("arena-draft:" + level.id) ?? level.starter; }
-  catch { return level.starter; }
+function readDraft(level: LevelDetail, blank: boolean) {
+  const initial = blank ? "" : level.starter;
+  try { return localStorage.getItem("arena-draft:" + level.id) ?? initial; }
+  catch { return initial; }
+}
+
+// Быстрые переходы на небольшом экране, без размонтирования редактора или арены.
+export function MobileWorkspaceNav({ status }: { status?: React.ReactNode }) {
+  const jump = (id: string) => document.getElementById(id)?.scrollIntoView({ block: "start" });
+  return <nav className="mobile-workspace-nav" aria-label="Навигация по рабочему месту">
+    {status}
+    <button type="button" onClick={() => jump("workspace-editor")}><CodeXml size={16} /> Код</button>
+    <button type="button" onClick={() => jump("workspace-arena")}><Flag size={16} /> Арена</button>
+  </nav>;
 }
 
 // Один компонент используется в тренировке, соревновании и предпросмотре карты.
-export function Workspace({ level, client = api, localDraft = true, sourceChanged, draftStatus, submission, onNext }: {
-  level: LevelDetail; client?: TrainingClient; localDraft?: boolean;
+export function Workspace({ level, client = api, localDraft = true, sourceChanged, draftStatus, submission, onNext, standaloneTraining = false }: {
+  level: LevelDetail; client?: TrainingClient; localDraft?: boolean; standaloneTraining?: boolean;
   sourceChanged?: (source: string) => void; draftStatus?: React.ReactNode; submission?: React.ReactNode; onNext?: () => void;
 }) {
   // Binding: состояние текста связывает редактор, кнопки и отображение диагностики.
-  const [code, setCode] = useState(() => localDraft ? readDraft(level) : level.starter);
+  const [code, setCode] = useState(() => localDraft ? readDraft(level, standaloneTraining) : standaloneTraining ? "" : level.starter);
   const [saved, setSaved] = useState(true);
   const [session, setSession] = useState<Session>();
   const [runSource, setRunSource] = useState("");
@@ -160,6 +153,11 @@ export function Workspace({ level, client = api, localDraft = true, sourceChange
     }
   }
 
+  function completed(next: Session) {
+    return next.success || Boolean(standaloneTraining && level.score_mode && next.finished && !next.diagnostic &&
+      !next.collision && next.board.snakes.length === 1 && next.board.snakes[0].alive && next.board.tick >= level.max_steps);
+  }
+
   function apply(next: Session, source: string) {
     if (!alive.current) return;
     setSession(next);
@@ -167,10 +165,10 @@ export function Workspace({ level, client = api, localDraft = true, sourceChange
     if (source !== currentSource.current) return;
     setDiagnostic(next.diagnostic ?? undefined);
     const scored = level.score_mode && next.finished && !next.diagnostic;
-    setNotice(next.success ? "success" : next.finished && !scored ? "error" : "info");
+    setNotice(completed(next) ? "success" : next.finished && !scored ? "error" : "info");
     const winner = next.board.snakes.find(snake => snake.id === next.board.winner);
     const result = winner ? `Победитель: ${winner.name}.` : "Без победителя.";
-    setMessage(next.success ? "Задание выполнено!" : scored ? `Матч завершён. ${result}` : next.collision ?? (next.finished && !next.diagnostic ? "Шаги закончились. Попробуй изменить маршрут." : ""));
+    setMessage(completed(next) ? "Задание выполнено!" : scored ? (next.board.snakes.length === 1 ? "Тренировка завершена." : `Матч завершён. ${result}`) : next.collision ?? (next.finished && !next.diagnostic ? "Шаги закончились. Попробуй изменить маршрут." : ""));
   }
 
   // Запускает новую версию программы или перезапускает существующую сессию.
@@ -205,11 +203,22 @@ export function Workspace({ level, client = api, localDraft = true, sourceChange
 
   const board = session?.board ?? level.board;
   const snake = board.snakes[0];
+  // Начальная карта сохраняет легенду и счётчик даже после сбора последней ягоды.
+  const hasFood = level.board.food.length > 0 || board.food.length > 0 || board.snakes.some(item => item.food_eaten > 0);
+  const hasObstacles = level.board.obstacles.length > 0 || board.obstacles.length > 0;
   const primary = playing ? "Пауза" : session && !session.finished && !stale ? "Продолжить" : "Запустить";
   const report = diagnostic ? `Строка ${diagnostic.line}, столбец ${diagnostic.column}. ${diagnostic.message}` : message;
-  const passed = session?.success && !stale;
+  const passed = session && completed(session) && !stale;
+  // Результат прогона на телефоне виден у поля, а проверка синтаксиса остаётся у кода.
+  const arenaReport = (standaloneTraining || sourceChanged) && session && !stale && !passed
+    ? session.collision ?? (session.finished
+      ? session.diagnostic ? `Строка ${session.diagnostic.line}: ${session.diagnostic.message}`
+        : level.score_mode ? message : "Шаги закончились. Попробуй изменить маршрут."
+      : "") : "";
+  const moveReport = Boolean(arenaReport && !diagnostic && report === arenaReport);
   return <div className="workspace">
-    <section className="panel editor-panel" aria-label="Редактор">
+    {standaloneTraining && <MobileWorkspaceNav />}
+    <section id="workspace-editor" className="panel editor-panel" aria-label="Редактор">
       <div className="panel-heading"><h2><CodeXml size={18} /> Алгоритм</h2></div>
       <div className="editor-surface">
         <Editor initial={code} onChange={changeCode} editorRef={editor} marks={{ error: diagnostic?.line, move: stale ? undefined : session?.move_line ?? undefined }} />
@@ -225,13 +234,18 @@ export function Workspace({ level, client = api, localDraft = true, sourceChange
         }}><Check size={16} /> Проверить</button>
         {submission}
       </div>
-      <div role="status" className={"report " + notice}>
+      {standaloneTraining && level.solution && <details className="training-solution">
+        <summary><span>Подглядеть решение</span><span>Скрыть решение</span></summary>
+        <p>Один из возможных вариантов. Твой алгоритм не изменится.</p>
+        <pre><code>{level.solution}</code></pre>
+      </details>}
+      <div role="status" className={"report " + notice + (moveReport ? " report-at-arena" : "")}>
         {!passed && (diagnostic
           ? <button className="diagnostic" onClick={() => editor.current?.focusAt(diagnostic.line, diagnostic.column)}>{report}</button>
           : report)}
       </div>
     </section>
-    <section className="panel arena-panel" aria-label="Тренировочная арена">
+    <section id="workspace-arena" className="panel arena-panel" aria-label="Тренировочная арена">
       <div className="panel-heading"><h2><Flag size={17} /> Арена</h2>
         {playing && <span className="pill active">Идёт прогон</span>}
       </div>
@@ -258,12 +272,13 @@ export function Workspace({ level, client = api, localDraft = true, sourceChange
           }}><Square size={15} /></button>
         </div>
         <div className="board-frame"><ArenaCanvas board={board} goal={level.goal} duration={Math.min(340, delay * .8)} effect={session?.effect ?? null} runId={String(runNumber)} /></div>
+        {arenaReport && <p role="status" className={"mobile-arena-report " + (session?.collision || session?.diagnostic || !level.score_mode ? "error" : "info")}>{arenaReport}</p>}
         <div className="legend"><span><i className="dot snake" /> Змейка</span>{level.goal && <span><i className="dot target" /> Цель</span>}
-          {level.id === "food" && <><span><i className="dot berry" /> Ягода</span><span><i className="dot obstacle" /> Препятствие</span></>}</div>
+          {hasFood && <span><i className="dot berry" /> Ягода</span>}{hasObstacles && <span><i className="dot obstacle" /> Препятствие</span>}</div>
         <dl className="stats">
           <div><dt>Шаги</dt><dd>{board.tick}<small> / {level.max_steps}</small></dd></div>
           <div><dt>Длина</dt><dd>{snake?.segments.length ?? 0}</dd></div>
-          {(level.id === "food" || level.score_mode) && <div><dt>Ягоды</dt><dd>{snake?.food_eaten ?? 0}</dd></div>}
+          {(hasFood || level.score_mode) && <div><dt>Ягоды</dt><dd>{snake?.food_eaten ?? 0}</dd></div>}
           {snake?.energy !== undefined && <div><dt>Энергия</dt><dd>{snake.energy}</dd></div>}
         </dl>
         {board.snakes.length > 1 && <ul className="preview-scores">{board.snakes.map(item => {

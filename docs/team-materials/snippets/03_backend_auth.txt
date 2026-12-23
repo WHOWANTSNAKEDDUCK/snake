@@ -1,6 +1,6 @@
 crates/arena-server/src/admin/mod.rs
 
---- Строки 133–139 ---
+--- Строки 136–142 ---
     fn token(&self, headers: &HeaderMap) -> Option<Uuid> {
         let id = token_cookie(headers)?;
         let mut sessions = self.sessions.lock().ok()?;
@@ -9,7 +9,7 @@ crates/arena-server/src/admin/mod.rs
         sessions.contains_key(&id).then_some(id)
     }
 
---- Строки 202–224 ---
+--- Строки 206–230 ---
 async fn require_write_header(request: Request, next: Next) -> Result<Response> {
     if !matches!(*request.method(), Method::GET | Method::HEAD)
         && request
@@ -25,6 +25,7 @@ async fn require_write_header(request: Request, next: Next) -> Result<Response> 
     Ok(next.run(request).await)
 }
 
+// Защищённые маршруты проверяют административную сессию на сервере.
 async fn authorize(
     State(state): State<Arc<AdminStore>>,
     request: Request,
@@ -33,3 +34,4 @@ async fn authorize(
     if state.token(request.headers()).is_none() {
         return Err(unauthorized());
     }
+    Ok(next.run(request).await)

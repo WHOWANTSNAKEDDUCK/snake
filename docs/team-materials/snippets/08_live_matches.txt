@@ -1,6 +1,21 @@
 crates/arena-server/src/admin/live/matches.rs
 
---- Строки 130–137 ---
+--- Строки 128–150 ---
+            if candidates.len() < 2 || level.rules().is_none() {
+                let tx = db::transaction(conn)?;
+                persist_ineligible(&tx, &e)?;
+                // Корректная программа не дисквалифицируется, но без соперника матч не проводится.
+                tx.execute(
+                    "INSERT INTO round_results (competition_id,ordinal,contestant_id,place,score,length,food,steps,reason,algorithm_error,winner,points_twice)
+                     SELECT competition_id,ordinal,contestant_id,NULL,0,0,0,0,
+                     'Недостаточно допущенных участников',0,0,0 FROM frozen_programs
+                     WHERE competition_id=?1 AND ordinal=?2 AND status='eligible'",
+                    params![id, e.ordinal],
+                )?;
+                tx.execute("UPDATE live_events SET phase='results',deadline_ms=NULL WHERE competition_id=?1",[id])?;
+                tx.commit()?;
+                return Ok(());
+            }
             let mut arena = level.arena(config, seed).map_err(Error::internal)?;
             arena.start().map_err(Error::internal)?;
             let mut ids = BTreeMap::new();
@@ -10,13 +25,13 @@ crates/arena-server/src/admin/live/matches.rs
                 interpreters.insert(snake.id(), interpreter);
             }
 
---- Строки 175–178 ---
+--- Строки 188–191 ---
             if running.arena.state() == MatchState::Finished {
                 persist(conn, &e, running)?;
                 live.remove(&id);
             }
 
---- Строки 318–334 ---
+--- Строки 333–349 ---
         tx.execute(
             "INSERT INTO round_results (competition_id,ordinal,contestant_id,place,score,length,food,steps,reason,algorithm_error,winner,points_twice,details)
              VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)",

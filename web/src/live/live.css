@@ -27,6 +27,7 @@
 .live-error { background: #fcecef; color: #8d2935; }
 .live-error button { margin-left: 5px; }
 .results-table { overflow-x: auto; margin: 10px 0 16px; }
+.result-cards { display: none; }
 .results-table table { width: 100%; border-collapse: collapse; text-align: left; }
 .results-table td, .results-table th { padding: 7px 9px; border-bottom: 1px solid var(--border); }
 .results-table th { color: var(--muted); font-size: .9em; }
@@ -79,4 +80,20 @@
   .display-top strong { grid-column: 1 / -1; grid-row: 2; text-align: left; }
   .entry-content { min-height: calc(100svh - 57px); }
   .live-heading { align-items: start; flex-wrap: wrap; }
+  .live-writing .timer-block { display: none; }
+  .mobile-round-time { flex: 0 0 auto; min-width: 65px; padding: 2px 8px; text-align: center; color: var(--green); }
+  .mobile-round-time small { display: block; font-size: 11px; font-weight: 600; }
+  .mobile-round-time .competition-clock { font-size: 19px; line-height: 1.1; }
+  .results-responsive .results-table { display: none; }
+  .results-responsive h2, .results-responsive .overall strong { min-width: 0; overflow-wrap: anywhere; }
+  .results-responsive .overall span { flex: none; }
+  .result-cards { display: grid; gap: 8px; margin: 12px 0 18px; }
+  .result-card { min-width: 0; padding: 10px; background: #f6f8f5; border: 1px solid var(--border); border-radius: 8px; }
+  .result-card h3 { margin: 0 0 8px; font-size: 16px; overflow-wrap: anywhere; }
+  .result-card dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px 12px; margin: 0; }
+  .result-card dl > div { min-width: 0; }
+  .result-card dt { color: var(--muted); font-size: 12px; }
+  .result-card dd { margin: 2px 0 0; font-size: 15px; font-weight: 650; overflow-wrap: anywhere; }
+  .result-card .result-reason { grid-column: 1 / -1; padding-top: 6px; border-top: 1px solid var(--border); }
+  .result-card .result-reason dd { font-weight: 500; }
 }

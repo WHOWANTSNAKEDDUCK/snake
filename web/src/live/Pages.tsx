@@ -5,7 +5,7 @@ import { ArrowRight, Maximize, Send } from "lucide-react";
 import { Brand } from "../Brand";
 import { ArenaCanvas, colorForSnake } from "../Canvas";
 import QRCode from "qrcode";
-import { Workspace } from "../Training";
+import { MobileWorkspaceNav, Workspace } from "../Training";
 import { RequestError, type LevelDetail } from "../api";
 import { Clock, persona, phaseLabel, practiceClient, useLive, type Draft, type Snapshot } from "./model";
 import "./live.css";
@@ -19,17 +19,25 @@ export function Join({ initialCode = "" }: { initialCode?: string }) {
     <main className="shell entry-content">
       <section className="panel entry-card"><h1>Присоединиться</h1>
         <p>Введи код, который дал преподаватель.</p>
-        <form className="live-form" onSubmit={event => {
-          event.preventDefault(); setBusy(true); setError("");
+        <form className="live-form" noValidate onSubmit={event => {
+          event.preventDefault();
+          if (busy) return;
+          if ([...code].length !== 10) { setError("Код должен содержать ровно 10 знаков."); return; }
+          if (!/^[0-9A-F]{10}$/.test(code)) { setError("Используй только цифры 0–9 и латинские буквы A–F в коде."); return; }
+          if (![...name.trim()].length || [...name.trim()].length > 28 || /[\u0000-\u001f\u007f-\u009f]/.test(name.trim())) {
+            setError("Введи имя или псевдоним от 1 до 28 символов без управляющих знаков."); return;
+          }
+          setBusy(true); setError("");
           persona.join(code, name).then(answer => {
             try { localStorage.setItem("arena-contest", String(answer.id)); } catch { /* Сессия остаётся в cookie. */ }
             location.assign("/join/" + answer.id);
           }).catch(failure => setError(failure.message)).finally(() => setBusy(false));
         }}>
-          <label>Код соревнования<input required minLength={10} maxLength={10} value={code}
-            autoComplete="off" autoCapitalize="characters" spellCheck={false}
-            onChange={event => setCode(event.target.value.trim().toUpperCase())} /></label>
-          <label>Имя или псевдоним<input required maxLength={28} value={name} onChange={event => setName(event.target.value)} /></label>
+          <label>Код соревнования<input required value={code}
+            autoComplete="off" autoCapitalize="characters" spellCheck={false} aria-describedby="join-code-hint"
+            onChange={event => { setCode(event.target.value.trim().toUpperCase()); setError(""); }} />
+            <small id="join-code-hint">10 знаков: цифры 0–9 и латинские буквы A–F.</small></label>
+          <label>Имя или псевдоним<input required maxLength={28} value={name} onChange={event => { setName(event.target.value); setError(""); }} /></label>
           {error && <p role="alert" className="live-error">{error}</p>}
           <button className="live-primary" disabled={busy}>{busy ? "Подключаемся…" : "Войти в соревнование"} <ArrowRight size={17} /></button>
         </form>
@@ -52,13 +60,17 @@ export function Participant({ id }: { id: string }) {
   return <><header className="top"><div className="shell top-inner"><Brand /><span className="top-mode">{name ?? "Участник"}</span></div></header>
     <main className={phase === "writing" || phase === "results" || phase === "finished" ? "shell live-main" : "shell live-main live-narrow"}>
       {!snapshot ? <div className="panel live-card" role="status">{error || "Подключаемся к соревнованию…"} {error && <a href="/join">Ввести код</a>}</div> : <>
-        <div className="live-heading">
+        <div className={"live-heading" + (phase === "writing" ? " live-writing" : "")}>
           <div><div className="breadcrumb">{snapshot.event.title}</div>
             <h1>{phase === "writing" ? snapshot.round?.title : phaseLabel[snapshot.event.phase]}</h1>
             <p>{phase === "writing" ? snapshot.round?.description : snapshot.event.description}</p></div>
           {(phase === "writing" || phase === "countdown") && <div className="timer-block"><Clock snapshot={snapshot} received={received} />
             {snapshot.event.paused_ms !== null && <small>Таймер на паузе</small>}</div>}
         </div>
+        {phase === "writing" && <MobileWorkspaceNav status={<div className="mobile-round-time">
+          <small>{snapshot.event.paused_ms !== null ? "Пауза" : "Осталось"}</small>
+          <Clock snapshot={snapshot} received={received} />
+        </div>} />}
         {!connected && <p role="status" className="live-connection">Восстанавливаем соединение…</p>}
         {phase === "lobby" && <section className="panel live-card">
           <h2>{name}, ты в зале ожидания</h2><p>Подключено {snapshot.participants.filter(person => person.connected).length} из {snapshot.event.players}. Преподаватель скоро начнёт раунд.</p>
@@ -68,7 +80,7 @@ export function Participant({ id }: { id: string }) {
           <h2>Редактирование закрыто</h2><p>{snapshot.own_error ?? (snapshot.draft?.saved_ms ? "Твой алгоритм принят." : "Решение не было сохранено, поэтому змейка не участвует в матче.")}</p>
           <a href={"/display/" + id}>Смотреть общую арену</a>
         </section>}
-        {(phase === "results" || phase === "finished") && <Results snapshot={snapshot} />}
+        {(phase === "results" || phase === "finished") && <Results snapshot={snapshot} mobileCards />}
       </>}
     </main></>;
 }
@@ -171,17 +183,29 @@ function DraftWorkspace({ id, ordinal, level, incoming, connected }: { id: strin
   </>;
 }
 
-export function Results({ snapshot }: { snapshot: Snapshot }) {
+export function Results({ snapshot, mobileCards = false }: { snapshot: Snapshot; mobileCards?: boolean }) {
   const winners = snapshot.results.filter(row => row.winner).map(row => row.name);
   const tied = snapshot.results.filter(row => row.place === 1).map(row => row.name);
   const draw = tied.length > 1;
   const competitive = snapshot.results.some(row => row.details);
-  return <section className="panel live-results">
+  return <section className={"panel live-results" + (mobileCards ? " results-responsive" : "")}>
     {snapshot.event.interrupted ? <h2>Раунд прерван. Результаты не начислены.</h2>
       : <><h2>{draw || winners.length > 1 ? "Ничья — " + (draw ? tied : winners).join(", ") : winners.length === 1 ? "Победитель: " + winners[0] : "Без победителя"}</h2>
         <div className="results-table"><table><thead><tr><th>Место</th><th>Участник</th><th>Игровые очки</th>{competitive && <th>Турнирные баллы</th>}<th>Длина</th><th>Еда</th><th>Шаги</th><th>Причина завершения</th></tr></thead>
           <tbody>{snapshot.results.map(row => <tr key={row.contestant_id}><td>{row.place ?? "—"}</td><td>{row.name}</td><td>{row.score}</td>{competitive && <td>{row.tournament_points ?? 0}</td>}<td>{row.length}</td>
-            <td>{row.food}</td><td>{row.steps}</td><td>{row.reason}</td></tr>)}</tbody></table></div></>}
+            <td>{row.food}</td><td>{row.steps}</td><td>{row.reason}</td></tr>)}</tbody></table></div>
+        {mobileCards && <div className="result-cards">{snapshot.results.map(row => <article key={row.contestant_id} className="result-card">
+          <h3>{row.name}</h3>
+          <dl>
+            <div><dt>Место</dt><dd>{row.place ?? "—"}</dd></div>
+            <div><dt>Игровые очки</dt><dd>{row.score}</dd></div>
+            {competitive && <div><dt>Турнирные баллы</dt><dd>{row.tournament_points ?? 0}</dd></div>}
+            <div><dt>Длина</dt><dd>{row.length}</dd></div>
+            <div><dt>Еда</dt><dd>{row.food}</dd></div>
+            <div><dt>Шаги</dt><dd>{row.steps}</dd></div>
+            <div className="result-reason"><dt>Причина завершения</dt><dd>{row.reason}</dd></div>
+          </dl>
+        </article>)}</div>}</>}
     <h2>Общий зачёт</h2>
     <ol className="overall">{snapshot.totals.map(row => <li key={row.name}><strong>{row.place}. {row.name}</strong><span>{row.points} б.</span></li>)}</ol>
     {snapshot.event.phase !== "finished" && snapshot.event.ordinal + 1 < snapshot.event.round_count && <p>Следующий раунд №{snapshot.event.ordinal + 2} откроет преподаватель.</p>}
@@ -214,7 +238,7 @@ export function Display({ id }: { id: string }) {
       {(phase === "frozen" || phase === "countdown") && <section className="display-stage"><h1>Приём решений завершён</h1>
         {phase === "countdown" ? <Clock snapshot={snapshot} received={received} /> : <p>Проверяем сохранённые алгоритмы…</p>}</section>}
       {phase === "match" && snapshot.arena && <ProjectorMatch key={snapshot.event.ordinal} snapshot={snapshot} />}
-      {(phase === "results" || phase === "finished") && <><h1>{phaseLabel[phase]}</h1><Results snapshot={snapshot} /></>}
+      {(phase === "results" || phase === "finished") && <><h1>{phaseLabel[phase]}</h1><Results snapshot={snapshot} mobileCards /></>}
     </>}
   </main>;
 }

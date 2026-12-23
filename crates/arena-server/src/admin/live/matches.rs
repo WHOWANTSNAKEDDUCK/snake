@@ -125,9 +125,17 @@ fn advance(conn: &mut Connection, live: &mut BTreeMap<i64, Active>, id: i64) -> 
                     candidates.push((entry.id, program.instantiate()));
                 }
             }
-            if candidates.is_empty() {
+            if candidates.len() < 2 || level.rules().is_none() {
                 let tx = db::transaction(conn)?;
                 persist_ineligible(&tx, &e)?;
+                // Корректная программа не дисквалифицируется, но без соперника матч не проводится.
+                tx.execute(
+                    "INSERT INTO round_results (competition_id,ordinal,contestant_id,place,score,length,food,steps,reason,algorithm_error,winner,points_twice)
+                     SELECT competition_id,ordinal,contestant_id,NULL,0,0,0,0,
+                     'Недостаточно допущенных участников',0,0,0 FROM frozen_programs
+                     WHERE competition_id=?1 AND ordinal=?2 AND status='eligible'",
+                    params![id, e.ordinal],
+                )?;
                 tx.execute("UPDATE live_events SET phase='results',deadline_ms=NULL WHERE competition_id=?1",[id])?;
                 tx.commit()?;
                 return Ok(());

@@ -1,6 +1,47 @@
 crates/arena-server/src/admin/live/db.rs
 
---- Строки 284–292 ---
+--- Строки 157–195 ---
+fn arm(tx: &Transaction<'_>, e: &Event, ordinal: i64) -> Result<()> {
+    let registered: i64 = tx.query_row(
+        "SELECT COUNT(*) FROM contestants WHERE competition_id=?1 AND excluded=0",
+        [e.id],
+        |r| r.get(0),
+    )?;
+    if registered < 2 {
+        return Err(Error::conflict(
+            "Для раунда нужны минимум два допущенных участника.",
+        ));
+    }
+    validate_round(tx, e.id, ordinal, e.players)?;
+    let seconds: i64 = tx.query_row(
+        "SELECT writing_seconds FROM rounds WHERE competition_id=?1 AND ordinal=?2",
+        params![e.id, ordinal],
+        |r| r.get(0),
+    )?;
+    tx.execute("UPDATE live_events SET phase='writing',ordinal=?2,deadline_ms=?3,paused_ms=NULL,interrupted=0 WHERE competition_id=?1",
+        params![e.id,ordinal,now()+seconds*1000])?;
+    Ok(())
+}
+
+fn validate_round(db: &Connection, id: i64, ordinal: i64, players: i64) -> Result<()> {
+    let source: String = db.query_row(
+        "SELECT level_snapshot FROM rounds WHERE competition_id=?1 AND ordinal=?2",
+        params![id, ordinal],
+        |r| r.get(0),
+    )?;
+    let level: LevelDraft = serde_json::from_str(&source)?;
+    if !(2..=30).contains(&players)
+        || level.competition.is_none()
+        || level.players < players as usize
+    {
+        return Err(Error::conflict(&format!(
+            "Раунд {}: выбери соревновательную карту для указанного числа участников.",
+            ordinal + 1
+        )));
+    }
+    level.config().map_err(Error::invalid)?;
+
+--- Строки 315–323 ---
 pub fn freeze(tx: &Transaction<'_>, e: &Event) -> Result<()> {
     if tx.execute("UPDATE live_events SET phase='frozen',deadline_ms=NULL,paused_ms=NULL WHERE competition_id=?1 AND phase='writing'",[e.id])?==1 {
         tx.execute("INSERT INTO frozen_programs(competition_id,ordinal,contestant_id,revision,source,status)
@@ -11,7 +52,11 @@ pub fn freeze(tx: &Transaction<'_>, e: &Event) -> Result<()> {
     Ok(())
 }
 
---- Строки 322–332 ---
+--- Строки 350–364 ---
+pub fn save(db: &mut Connection, id: i64, token: Option<Uuid>, data: Save) -> Result<Draft> {
+    if data.source.len() > Limits::default().source_bytes {
+        return Err(Error::invalid("Исходник превышает 16 КиБ."));
+    }
     let tx = transaction(db)?;
     let who = member(&tx, id, token)?.ok_or_else(super::participant_required)?;
     let e = event(&tx, id)?;
@@ -24,7 +69,7 @@ pub fn freeze(tx: &Transaction<'_>, e: &Event) -> Result<()> {
         return Err(Error::conflict("Время истекло. Приём решений закрыт."));
     }
 
---- Строки 349–355 ---
+--- Строки 381–394 ---
     // Проверка DSL тоже занимает время. Перед записью повторно проверяем срок под тем же замком.
     let time = now();
     if e.deadline_ms.is_some_and(|deadline| deadline <= time) {
@@ -32,3 +77,10 @@ pub fn freeze(tx: &Transaction<'_>, e: &Event) -> Result<()> {
         tx.commit()?;
         return Err(Error::conflict("Время истекло. Приём решений закрыт."));
     }
+    let ready = data.submit && diagnostic.is_none();
+    let revision = old.revision + 1;
+    let error = diagnostic.map(|error| error.to_string());
+    tx.execute("INSERT INTO drafts VALUES(?1,?2,?3,?4,?5,?6,?7,?8)
+        ON CONFLICT(competition_id,ordinal,contestant_id) DO UPDATE SET revision=excluded.revision,source=excluded.source,saved_ms=excluded.saved_ms,ready=excluded.ready,check_error=excluded.check_error",
+        params![id,e.ordinal,who,revision,data.source,time,ready,error])?;
+    tx.commit()?;

@@ -91,13 +91,18 @@ pub fn join(
     token: Option<Uuid>,
 ) -> Result<(i64, Uuid)> {
     let name = name.trim();
-    if !(1..=28).contains(&name.chars().count())
-        || name.chars().any(char::is_control)
-        || code.len() != 10
-        || !code.bytes().all(|c| c.is_ascii_hexdigit())
-    {
+    let code = code.trim();
+    if code.chars().count() != 10 {
+        return Err(Error::invalid("Код должен содержать ровно 10 знаков."));
+    }
+    if !code.bytes().all(|c| c.is_ascii_hexdigit()) {
         return Err(Error::invalid(
-            "Введи код из 10 знаков и псевдоним до 28 символов.",
+            "Используй только цифры 0–9 и латинские буквы A–F в коде.",
+        ));
+    }
+    if !(1..=28).contains(&name.chars().count()) || name.chars().any(char::is_control) {
+        return Err(Error::invalid(
+            "Введи имя или псевдоним от 1 до 28 символов без управляющих знаков.",
         ));
     }
     let tx = transaction(db)?;
@@ -155,6 +160,17 @@ pub enum Command {
 
 // Начинает выбранный раунд и вычисляет срок приёма решений по серверному времени.
 fn arm(tx: &Transaction<'_>, e: &Event, ordinal: i64) -> Result<()> {
+    let registered: i64 = tx.query_row(
+        "SELECT COUNT(*) FROM contestants WHERE competition_id=?1 AND excluded=0",
+        [e.id],
+        |r| r.get(0),
+    )?;
+    if registered < 2 {
+        return Err(Error::conflict(
+            "Для раунда нужны минимум два допущенных участника.",
+        ));
+    }
+    validate_round(tx, e.id, ordinal, e.players)?;
     let seconds: i64 = tx.query_row(
         "SELECT writing_seconds FROM rounds WHERE competition_id=?1 AND ordinal=?2",
         params![e.id, ordinal],
@@ -165,7 +181,31 @@ fn arm(tx: &Transaction<'_>, e: &Event, ordinal: i64) -> Result<()> {
     Ok(())
 }
 
+fn validate_round(db: &Connection, id: i64, ordinal: i64, players: i64) -> Result<()> {
+    let source: String = db.query_row(
+        "SELECT level_snapshot FROM rounds WHERE competition_id=?1 AND ordinal=?2",
+        params![id, ordinal],
+        |r| r.get(0),
+    )?;
+    let level: LevelDraft = serde_json::from_str(&source)?;
+    if !(2..=30).contains(&players)
+        || level.competition.is_none()
+        || level.players < players as usize
+    {
+        return Err(Error::conflict(&format!(
+            "Раунд {}: выбери соревновательную карту для указанного числа участников.",
+            ordinal + 1
+        )));
+    }
+    level.config().map_err(Error::invalid)?;
+    Ok(())
+}
+
 fn open_lobby(db: &Connection, id: i64) -> Result<()> {
+    let e = event(db, id)?;
+    for ordinal in 0..e.round_count {
+        validate_round(db, id, ordinal, e.players)?;
+    }
     let open: i64 = db.query_row(
         "SELECT COUNT(*) FROM live_events WHERE phase<>'finished'",
         [],
@@ -224,15 +264,6 @@ pub fn control(db: &mut Connection, id: i64, command: Command) -> Result<()> {
             open_lobby(&tx, id)?;
         }
         (Command::Start, "lobby") => {
-            if !tx.query_row(
-                "SELECT EXISTS(SELECT 1 FROM contestants WHERE competition_id=?1 AND excluded=0)",
-                [id],
-                |r| r.get::<_, bool>(0),
-            )? {
-                return Err(Error::conflict(
-                    "Для первого раунда нужен хотя бы один участник.",
-                ));
-            }
             arm(&tx, &e, 0)?;
         }
         (Command::Pause { .. }, "writing") if e.deadline_ms.is_some() => {

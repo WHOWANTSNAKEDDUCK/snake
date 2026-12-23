@@ -4,31 +4,34 @@ import { useState } from "react";
 import { ArrowDown, ArrowUp, Plus, Save, Trash2 } from "lucide-react";
 import { adminRequest, difficulties, MAX_PLAYERS, type Competition, type CompetitionDraft, type Round, type SavedLevel } from "./model";
 
-export function CompetitionForm({ levels, original, levelId, saved, cancel }: {
+export function CompetitionForm({ levels: allLevels, original, levelId, saved, cancel }: {
   levels: SavedLevel[]; original?: Competition; levelId?: number; saved: (value: Competition) => void; cancel: () => void;
 }) {
+  const levels = allLevels.filter(level => level.competition && level.players >= 2 && level.players <= MAX_PLAYERS && level.starts.length === level.players);
   const firstLevel = levels.find(level => level.id === levelId)
-    ?? levels.find(level => level.template_key === "parallel-4") ?? levels[0];
+    ?? levels.find(level => level.template_key === "contest-demo-food") ?? levels[0];
   const roundFor = (level: SavedLevel): Round => ({ level_id: level.id, writing_seconds: level.writing_seconds });
   const [draft, setDraft] = useState<CompetitionDraft>(() => original
     ? { title: original.title, description: original.description, players: original.players, ready: original.status === "ready", rounds: original.rounds }
-    : { title: "", description: "", players: Math.min(4, firstLevel?.players ?? 1), ready: true, rounds: firstLevel ? [roundFor(firstLevel)] : [] });
+    : { title: "", description: "", players: Math.min(4, firstLevel?.players ?? 2), ready: true, rounds: firstLevel ? [roundFor(firstLevel)] : [] });
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const capacity = (rounds: Round[]) => Math.min(MAX_PLAYERS, ...rounds.map(round =>
-    levels.find(level => level.id === round.level_id)?.players ?? MAX_PLAYERS));
+    levels.find(level => level.id === round.level_id)?.players ?? 0));
   const maximum = capacity(draft.rounds);
   const templates = levels.filter(level => level.template_key);
   const customLevels = levels.filter(level => !level.template_key);
-  const fits = draft.players <= maximum;
+  const fits = Number.isInteger(draft.players) && draft.players >= 2 && draft.players <= maximum;
   const change = (data: Partial<CompetitionDraft>) => { setDraft(value => ({ ...value, ...data })); setError(""); };
   const changeRound = (index: number, value: Partial<Round>) =>
     change({ rounds: draft.rounds.map((round, i) => i === index ? { ...round, ...value } : round) });
   const selectLevel = (index: number, id: number) => {
     const level = levels.find(item => item.id === id);
     if (!level) return;
-    const rounds = draft.rounds.map((round, i) => i === index ? roundFor(level) : round);
-    change({ rounds, players: Math.min(draft.players, capacity(rounds)) });
+    // Смена карты не должна сбрасывать уже выставленное преподавателем время.
+    const rounds = draft.rounds.map((round, i) => i === index
+      ? { level_id: level.id, writing_seconds: round.writing_seconds } : round);
+    change({ rounds });
   };
   const move = (index: number, offset: number) => {
     const rounds = [...draft.rounds];
@@ -37,8 +40,8 @@ export function CompetitionForm({ levels, original, levelId, saved, cancel }: {
   };
   const save = async () => {
     if (busy) return;
-    if (draft.ready && (!draft.rounds.length || !fits)) {
-      setError("Добавь хотя бы один раунд и проверь вместимость выбранных карт.");
+    if (!fits || (draft.ready && !draft.rounds.length)) {
+      setError("Укажи от 2 до 30 участников и выбери для каждого раунда карту достаточной вместимости.");
       return;
     }
     setBusy(true); setError("");
@@ -60,8 +63,8 @@ export function CompetitionForm({ levels, original, levelId, saved, cancel }: {
         <div className="panel-heading"><h2>Настройки соревнования</h2></div>
         <div className="admin-fields">
           <label>Название соревнования<input required maxLength={80} placeholder="Например, Кубок 7-го класса" value={draft.title} onChange={event => change({ title: event.target.value })} /></label>
-          <label>Лимит участников<input type="number" required min={1} max={draft.ready ? maximum : MAX_PLAYERS} value={Number.isNaN(draft.players) ? "" : draft.players}
-            onChange={event => change({ players: event.target.valueAsNumber })} /><small>Вместимость выбранных карт: до {maximum} участников.</small></label>
+          <label>Лимит участников<input type="number" required min={2} max={MAX_PLAYERS} value={Number.isNaN(draft.players) ? "" : draft.players}
+            onChange={event => change({ players: event.target.valueAsNumber })} /><small>Вместимость выбранных карт: до {maximum} участников. {draft.players > maximum && "Уменьши число участников или замени карту."}</small></label>
           <details className="competition-options">
             <summary>Дополнительные настройки</summary>
             <label>Описание<textarea rows={3} maxLength={3000} value={draft.description} onChange={event => change({ description: event.target.value })} /></label>
@@ -75,10 +78,11 @@ export function CompetitionForm({ levels, original, levelId, saved, cancel }: {
           {draft.rounds.length === 0 && <p className="empty-text">Добавь раунд и выбери для него уровень.</p>}
           {draft.rounds.map((round, index) => <div className="round-row" key={index}>
             <label>Уровень раунда {index + 1}<select value={round.level_id} onChange={event => selectLevel(index, Number(event.target.value))}>
-              {templates.length > 0 && <optgroup label="Готовые уровни">
-                {templates.map(level => <option key={level.id} value={level.id}>{level.title} · {difficulties[level.difficulty]} · до {level.players} чел.</option>)}
+              {!levels.some(level => level.id === round.level_id) && <option value={round.level_id} disabled>Старая учебная карта — замени её</option>}
+              {templates.length > 0 && <optgroup label="Готовые соревновательные карты">
+                {templates.map(level => <option key={level.id} value={level.id}>{level.title} · {difficulties[level.difficulty]}</option>)}
               </optgroup>}
-              {customLevels.length > 0 && <optgroup label="Мои уровни">
+              {customLevels.length > 0 && <optgroup label="Мои соревновательные карты">
                 {customLevels.map(level => <option key={level.id} value={level.id}>{level.title} · до {level.players} чел.</option>)}
               </optgroup>}
             </select></label>
@@ -91,9 +95,9 @@ export function CompetitionForm({ levels, original, levelId, saved, cancel }: {
             </div>
           </div>)}
           <button type="button" className="add-round" disabled={!firstLevel || draft.rounds.length >= 20} onClick={() => {
-            const level = levels.find(item => item.template_key === "parallel-4" && item.players >= draft.players)
+            const level = levels.find(item => item.template_key === "contest-demo-food" && item.players >= draft.players)
               ?? levels.find(item => item.players >= draft.players) ?? firstLevel;
-            if (level) change({ rounds: [...draft.rounds, roundFor(level)], players: Math.min(draft.players, level.players) });
+            if (level) change({ rounds: [...draft.rounds, roundFor(level)] });
           }}><Plus size={16} /> Добавить раунд</button>
         </div>
       </section>

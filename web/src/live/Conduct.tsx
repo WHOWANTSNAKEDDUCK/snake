@@ -47,7 +47,8 @@ export function Conduct({ id, close }: { id: number; close: () => void }) {
       </div>}
       <div className="action-row conduct-controls">
         {phase === "draft" && <button className="admin-primary" disabled={busy} onClick={() => act("open")}><Flag size={17} /> Открыть подключение</button>}
-        {phase === "lobby" && <button className="admin-primary" disabled={busy || !snapshot.participants.length} onClick={() => act("start")}><Play size={17} /> Запустить первый раунд</button>}
+        {phase === "lobby" && <button className="admin-primary" disabled={busy || snapshot.participants.length < 2} onClick={() => act("start")}><Play size={17} /> Запустить первый раунд</button>}
+        {phase === "lobby" && snapshot.participants.length < 2 && <p className="admin-note">Для начала нужны минимум два участника.</p>}
         {phase === "writing" && <>
           {snapshot.event.paused_ms === null ? <button disabled={busy} onClick={() => act("pause")}><Pause size={17} /> Пауза</button>
             : <button disabled={busy} onClick={() => act("resume")}><Play size={17} /> Продолжить</button>}

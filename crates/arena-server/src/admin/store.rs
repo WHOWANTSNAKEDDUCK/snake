@@ -34,7 +34,7 @@ pub(super) fn open(
         0 => {
             tx.execute_batch(include_str!("001.sql"))?;
         }
-        1..=5 => {}
+        1..=6 => {}
         _ => return Err(Error::invalid("Версия базы новее версии сервера.")),
     }
     if version < 2 {
@@ -76,6 +76,18 @@ pub(super) fn open(
         }
         tx.pragma_update(None, "user_version", 5)?;
     }
+    // Обновляем только встроенные карты; сохранённые снимки раундов и пользовательские карты неизменны.
+    if version < 6 {
+        for (key, level) in super::levels::competition_catalog() {
+            level.config().map_err(Error::invalid)?;
+            tx.execute(
+                "INSERT INTO levels (definition, template_key) VALUES (?1, ?2)
+                 ON CONFLICT(template_key) DO UPDATE SET definition=excluded.definition",
+                params![serde_json::to_string(&level)?, key],
+            )?;
+        }
+        tx.pragma_update(None, "user_version", 6)?;
+    }
     tx.execute("UPDATE live_events SET phase='results', interrupted=1, deadline_ms=NULL WHERE phase='match'", [])?;
     // Пароль первого администратора сохраняется в виде хеша Argon2.
     if let Some(password) = initial_password
@@ -111,11 +123,11 @@ pub(super) fn password_hash(db: &Connection) -> Result<Option<String>> {
 
 #[derive(Serialize)]
 pub(super) struct SavedLevel {
-    id: i64,
+    pub(super) id: i64,
     #[serde(skip_serializing_if = "Option::is_none")]
-    template_key: Option<String>,
+    pub(super) template_key: Option<String>,
     #[serde(flatten)]
-    definition: LevelDraft,
+    pub(super) definition: LevelDraft,
 }
 
 pub(super) fn list_levels(db: &Connection) -> Result<Vec<SavedLevel>> {
@@ -324,11 +336,11 @@ fn write_competition(db: &Connection, id: Option<i64>, data: CompetitionInput) -
     let title = data.title.trim();
     if !(1..=80).contains(&title.chars().count())
         || data.description.chars().count() > 3000
-        || !(1..=arena_core::config::MAX_SNAKES).contains(&data.players)
+        || !(2..=arena_core::config::MAX_SNAKES).contains(&data.players)
         || data.rounds.len() > 20
     {
         return Err(Error::invalid(
-            "Проверь название (до 80 символов), описание (до 3000), число участников (1–30) и число раундов (до 20).",
+            "Проверь название (до 80 символов), описание (до 3000), число участников (2–30) и число раундов (до 20).",
         ));
     }
     if data.ready && data.rounds.is_empty() {
@@ -363,7 +375,13 @@ fn write_competition(db: &Connection, id: Option<i64>, data: CompetitionInput) -
     };
     for (ordinal, round) in data.rounds.iter().enumerate() {
         let level = get_level(db, round.level_id)?.definition;
-        if data.ready && data.players > level.players {
+        if level.competition.is_none() {
+            return Err(Error::invalid(format!(
+                "Раунд {}: учебная карта не подходит для соревнования.",
+                ordinal + 1
+            )));
+        }
+        if data.players > level.players {
             return Err(Error::invalid(format!(
                 "Раунд {} «{}» вмещает до {} участников. Уменьши число участников или выбери другую карту.",
                 ordinal + 1,

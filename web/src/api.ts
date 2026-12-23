@@ -9,7 +9,7 @@ export type Board = {
 };
 export type Level = { id: string; title: string; difficulty: string; description: string; criterion: string; max_steps: number; starter: string };
 export type Command = { category: string; name: string; description: string; example: string; fragment: boolean };
-export type LevelDetail = Level & { commands: Command[]; goal: Point | null; board: Board; ticks_per_second?: number; score_mode?: boolean };
+export type LevelDetail = Level & { commands: Command[]; goal: Point | null; board: Board; ticks_per_second?: number; score_mode?: boolean; solution?: string };
 export type Diagnostic = { kind: string; line: number; column: number; message: string };
 export type Session = {
   id: string; board: Board; finished: boolean; success: boolean;

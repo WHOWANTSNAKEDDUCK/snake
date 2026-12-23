@@ -1,6 +1,6 @@
 // Визуальный конструктор препятствий, еды, стартовых ячеек и цели.
 
-import { useLayoutEffect, useRef, useState, type PointerEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from "react";
 import { Eraser, Flag, Redo2, Undo2, WandSparkles } from "lucide-react";
 import type { Point } from "../api";
 import { body, headingLabels, headingVectors, inside, key, placeStarts, type Draft, type Heading } from "./model";
@@ -23,6 +23,12 @@ export function MapEditor({ draft, change }: { draft: Draft; change: (data: Part
   const [past, setPast] = useState<Grid[]>([]);
   const [future, setFuture] = useState<Grid[]>([]);
   const [message, setMessage] = useState("");
+  useEffect(() => {
+    if ((tool === "goal" && draft.competition) || (tool === "food" && draft.competition?.mode === "territory")) setTool("wall");
+  }, [draft.competition, tool]);
+  useEffect(() => {
+    if (slot >= draft.starts.length) setSlot(-1);
+  }, [draft.starts.length, slot]);
 
   function remember(before: Grid) { setPast(list => [...list.slice(-39), before]); setFuture([]); setMessage(""); }
   function commit(data: Partial<Grid>) { remember(grid(draft)); change(data); }
@@ -155,7 +161,7 @@ export function MapEditor({ draft, change }: { draft: Draft; change: (data: Part
   }
 
   return <section className="panel map-panel">
-    <div className="panel-heading"><h2>Карта уровня</h2><span className="file-name">{draft.width} × {draft.height}</span></div>
+    <div className="panel-heading"><h2>Игровое поле</h2><span className="file-name">{draft.width} × {draft.height} · стартов: {draft.starts.length}/{draft.players}</span></div>
     <div className="map-inner">
       <div className="map-tools" aria-label="Инструменты карты">{tools.filter(item => !(draft.competition && item.id === "goal") && !(draft.competition?.mode === "territory" && item.id === "food")).map(item =>
         <button type="button" key={item.id} aria-pressed={tool === item.id} onClick={() => setTool(item.id)}>

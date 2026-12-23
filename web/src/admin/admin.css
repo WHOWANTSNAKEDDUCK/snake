@@ -7,7 +7,7 @@
 .sidebar-end a, .login-panel a:not(.brand) { color: var(--green); padding: 8px; font-size: 13px; }
 .admin-sidebar button { justify-content: flex-start; font-size: 13px; border-color: transparent; padding-left: 9px; }
 .admin-sidebar button.is-current { color: var(--green); border-color: #cee3d3; background: #e8f4eb; }
-.admin-main { padding: 18px clamp(14px, 2vw, 36px) 25px; width: min(100%, 1680px); margin: 0 auto; }
+.admin-main { padding: 18px clamp(14px, 2vw, 36px) 25px; width: min(100%, 1680px); min-width: 0; margin: 0 auto; }
 .section-lead { display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
 .section-lead p { color: var(--muted); margin: 2px 0 0; font-size: 14px; }
 .section-lead .action-row { padding-top: 5px; }
@@ -93,9 +93,14 @@
   .competition-row, .resource-head { grid-template-columns: minmax(0, 1fr) minmax(115px, .65fr) minmax(0, 1fr); }
 }
 @media (max-width: 820px) {
-  .admin-app, .constructor-grid, .competition-grid { grid-template-columns: minmax(0, 1fr); }
-  .admin-sidebar { padding: 10px 12px; border-right: 0; border-bottom: 1px solid var(--border); }
+  .admin-app, .constructor-grid, .competition-grid, .overview-grid { grid-template-columns: minmax(0, 1fr); }
+  .admin-app { grid-template-rows: auto minmax(0, 1fr); }
+  .admin-sidebar { padding: 10px 12px; border-right: 0; border-bottom: 1px solid var(--border); gap: 7px; }
   .admin-sidebar nav, .sidebar-end { display: flex; flex-wrap: wrap; }
+  .sidebar-end { margin-top: 0; }
+  .admin-main > *, .admin-main .section-lead > *, .admin-main .action-row { min-width: 0; max-width: 100%; }
+  .admin-main .action-row button { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+  .admin-main .action-row button svg { flex: none; }
   .sidebar-caption { display: none; }
   .admin-sidebar .brand { font-size: 18px; }
   .resource-head { display: none; }

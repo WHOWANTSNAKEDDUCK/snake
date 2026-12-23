@@ -78,7 +78,13 @@ async fn login(app: &Router) -> String {
 
 async fn setup(app: &Router, admin: &str) -> (String, String, String) {
     let (_, templates, _) = request(app, "GET", "/api/admin/templates", admin, Value::Null).await;
-    let mut definition = templates[5].clone();
+    let mut definition = templates
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|level| level["competition"]["mode"] == "food_hunt" && level["players"] == 2)
+        .unwrap()
+        .clone();
     definition["ticks_per_second"] = 1.into();
     definition["last_survivor"] = false.into();
     definition["max_steps"] = 4.into();
@@ -306,6 +312,47 @@ async fn classroom_load() {
 }
 
 #[tokio::test]
+async fn join_distinguishes_code_length_format_and_name_errors() {
+    let dir = tempfile::tempdir().unwrap();
+    let (app, _) = server(&dir.path().join("join.sqlite3"), Some(PASSWORD));
+    for (code, expected) in [
+        ("ABCD", "Код должен содержать ровно 10 знаков."),
+        ("ABCDEF01234", "Код должен содержать ровно 10 знаков."),
+        (
+            "ZZZZZZZZZZ",
+            "Используй только цифры 0–9 и латинские буквы A–F в коде.",
+        ),
+        (
+            "АБВГДЕЖЗИК",
+            "Используй только цифры 0–9 и латинские буквы A–F в коде.",
+        ),
+    ] {
+        let (status, body, _) = join(&app, code, "Ученик").await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(body["message"], expected);
+    }
+    let (status, body, _) = join(&app, "ABCDEF0123", " ").await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(
+        body["message"],
+        "Введи имя или псевдоним от 1 до 28 символов без управляющих знаков."
+    );
+    assert_eq!(
+        join(&app, "abcdef0123", "Ученик").await.0,
+        StatusCode::NOT_FOUND
+    );
+    let admin = login(&app).await;
+    let (manage, _, code) = setup(&app, &admin).await;
+    assert_eq!(
+        control(&app, &manage, &admin, json!({"action":"open"})).await,
+        StatusCode::NO_CONTENT
+    );
+    let (status, _, token) = join(&app, &code.to_ascii_lowercase(), "Ученик").await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(!token.is_empty());
+}
+
+#[tokio::test]
 async fn submission_identity_revision_and_deadline_race() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("contest.sqlite3");
@@ -324,6 +371,10 @@ async fn submission_identity_revision_and_deadline_race() {
     let (status, _, first) = join(&app, &code, "Лена").await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(join(&app, &code, "лена").await.0, StatusCode::CONFLICT);
+    assert_eq!(
+        control(&app, &manage, &admin, json!({"action":"start"})).await,
+        StatusCode::CONFLICT
+    );
     let (status, _, second) = join(&app, &code, "Саша").await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(join(&app, &code, "Серёжа").await.0, StatusCode::CONFLICT);
@@ -433,6 +484,7 @@ async fn websocket_redacts_sources_and_restart_marks_active_match_interrupted() 
         StatusCode::NO_CONTENT
     );
     let (_, _, player) = join(&app, &code, "Даша").await;
+    let (_, _, rival) = join(&app, &code, "Соперник").await;
     assert_eq!(
         control(&app, &manage, &admin, json!({"action":"start"})).await,
         StatusCode::NO_CONTENT
@@ -479,6 +531,18 @@ async fn websocket_redacts_sources_and_restart_marks_active_match_interrupted() 
     assert_eq!(value["event"]["phase"], "writing");
     assert!(value["draft"].is_null());
     assert!(!payload.contains("личный черновик"));
+    assert_eq!(
+        request(
+            &app,
+            "PUT",
+            &format!("{contest}/draft"),
+            &rival,
+            draft(0, "повторять всегда\n влево\nконец", true)
+        )
+        .await
+        .0,
+        StatusCode::OK
+    );
     assert_eq!(
         control(&app, &manage, &admin, json!({"action":"stop","ordinal":0})).await,
         StatusCode::NO_CONTENT
@@ -565,6 +629,7 @@ async fn deleting_running_competition_stops_match_and_preserves_other_records() 
         StatusCode::NO_CONTENT
     );
     let (_, _, player) = join(&app, &code, "Игрок").await;
+    let (_, _, rival) = join(&app, &code, "Соперник").await;
     assert_eq!(
         control(&app, &manage, &admin, json!({"action":"start"})).await,
         StatusCode::NO_CONTENT
@@ -576,6 +641,18 @@ async fn deleting_running_competition_stops_match_and_preserves_other_records() 
             &format!("{contest}/draft"),
             &player,
             draft(0, "повторять всегда\n вправо\nконец", true)
+        )
+        .await
+        .0,
+        StatusCode::OK
+    );
+    assert_eq!(
+        request(
+            &app,
+            "PUT",
+            &format!("{contest}/draft"),
+            &rival,
+            draft(0, "повторять всегда\n влево\nконец", true)
         )
         .await
         .0,
@@ -665,7 +742,7 @@ async fn deleting_running_competition_stops_match_and_preserves_other_records() 
     assert_eq!(
         conn.query_row("SELECT COUNT(*) FROM levels", [], |r| r.get::<_, i64>(0))
             .unwrap(),
-        23
+        32
     );
     worker.abort();
 }
@@ -741,4 +818,82 @@ async fn round_without_eligible_programs_still_persists_results() {
     assert_eq!(value["results"][1]["reason"], "Ошибка исходного кода");
     assert_eq!(value["totals"][0]["points"], 0);
     assert_eq!(value["totals"][1]["place"], 1);
+}
+
+#[tokio::test]
+async fn one_eligible_program_finishes_round_without_winner() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("contest.sqlite3");
+    let (app, state) = server(&path, Some(PASSWORD));
+    let admin = login(&app).await;
+    let (manage, contest, code) = setup(&app, &admin).await;
+    assert_eq!(
+        control(&app, &manage, &admin, json!({"action":"open"})).await,
+        StatusCode::NO_CONTENT
+    );
+    let (_, _, player) = join(&app, &code, "Игрок").await;
+    let (_, _, _) = join(&app, &code, "Без решения").await;
+    assert_eq!(
+        control(&app, &manage, &admin, json!({"action":"start"})).await,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(
+        request(
+            &app,
+            "PUT",
+            &format!("{contest}/draft"),
+            &player,
+            draft(0, "повторять всегда\n вправо\nконец", true)
+        )
+        .await
+        .0,
+        StatusCode::OK
+    );
+    assert_eq!(
+        control(&app, &manage, &admin, json!({"action":"stop","ordinal":0})).await,
+        StatusCode::NO_CONTENT
+    );
+    let worker = tokio::spawn(state.run_contests());
+    let conn = rusqlite::Connection::open(&path).unwrap();
+    let phase = || {
+        conn.query_row("SELECT phase FROM live_events", [], |r| {
+            r.get::<_, String>(0)
+        })
+        .unwrap()
+    };
+    for _ in 0..100 {
+        if phase() == "countdown" {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert_eq!(phase(), "countdown");
+    conn.execute("UPDATE live_events SET deadline_ms=1", [])
+        .unwrap();
+    for _ in 0..100 {
+        if phase() == "results" {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert_eq!(phase(), "results");
+    let (_, view, _) = request(
+        &app,
+        "GET",
+        &format!("{contest}/state"),
+        &player,
+        Value::Null,
+    )
+    .await;
+    let rows = view["results"].as_array().unwrap();
+    assert_eq!(rows.len(), 2);
+    assert!(
+        rows.iter()
+            .all(|row| row["winner"] == false && row["place"].is_null())
+    );
+    let correct = rows.iter().find(|row| row["name"] == "Игрок").unwrap();
+    assert_eq!(correct["algorithm_error"], false);
+    assert_eq!(correct["reason"], "Недостаточно допущенных участников");
+    assert_eq!(correct["tournament_points"].as_f64(), Some(0.0));
+    worker.abort();
 }

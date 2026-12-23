@@ -69,7 +69,7 @@ struct Level {
     description: &'static str,
     criterion: &'static str,
     max_steps: u64,
-    starter: &'static str,
+    solution: &'static str,
 }
 
 const LEVELS: [Level; 6] = [
@@ -77,10 +77,10 @@ const LEVELS: [Level; 6] = [
         id: "first",
         title: "Первые шаги",
         difficulty: "Начальный",
-        description: "Доведи змейку до зелёной цели. Добавь по одной команде «вправо» на каждую оставшуюся клетку.",
+        description: "Доведи змейку до зелёной цели. Напиши по одной команде «вправо» на каждый ход.",
         criterion: "Достичь отмеченной клетки",
         max_steps: 8,
-        starter: "# Один ход — одна строка\nвправо\n",
+        solution: "вправо\nвправо\nвправо\nвправо",
     },
     Level {
         id: "route",
@@ -89,7 +89,7 @@ const LEVELS: [Level; 6] = [
         description: "Пройди пять клеток вправо и три вниз. Запиши каждый отрезок циклом «повторить … раз».",
         criterion: "Достичь отмеченной клетки",
         max_steps: 12,
-        starter: "повторить 5 раз\n    вправо\nконец\n# Добавь второй цикл\n",
+        solution: "повторить 5 раз\n    вправо\nконец\nповторить 3 раз\n    вниз\nконец",
     },
     Level {
         id: "food",
@@ -98,7 +98,7 @@ const LEVELS: [Level; 6] = [
         description: "Собери три ягоды. Если впереди справа препятствие, поверни вверх. Используй условия, чтобы проверять клетки.",
         criterion: "Собрать 3 ягоды",
         max_steps: 18,
-        starter: "повторять всегда\n    если справа свободно\n        вправо\n    иначе\n        вверх\n    конец\nконец\n",
+        solution: "повторять всегда\n    если справа свободно\n        вправо\n    иначе\n        вверх\n    конец\nконец",
     },
     Level {
         id: "contest-food",
@@ -107,7 +107,7 @@ const LEVELS: [Level; 6] = [
         description: "Собирай общие ресурсы. После столкновения есть возможность возродиться.",
         criterion: "Собрать больше еды. При равенстве учитываются смерти и успешные шаги.",
         max_steps: 300,
-        starter: "",
+        solution: "",
     },
     Level {
         id: "contest-survival",
@@ -116,7 +116,7 @@ const LEVELS: [Level; 6] = [
         description: "Ищи еду для восстановления энергии и избегай встречных столкновений.",
         criterion: "Остаться последней живой змейкой.",
         max_steps: 400,
-        starter: "",
+        solution: "",
     },
     Level {
         id: "contest-territory",
@@ -125,7 +125,7 @@ const LEVELS: [Level; 6] = [
         description: "Расти каждый ход. Тела выбывших змей остаются на поле.",
         criterion: "Выжить и занять больше клеток.",
         max_steps: 400,
-        starter: "",
+        solution: "",
     },
 ];
 
@@ -148,6 +148,22 @@ impl Level {
             "route" => Some(Position::new(6, 4)),
             _ => None,
         }
+    }
+
+    fn lesson(self, opponents: usize) -> ApiResult<Lesson> {
+        Ok(Lesson {
+            level: LevelSummary {
+                id: self.id.into(),
+                title: self.title.into(),
+                difficulty: self.difficulty.into(),
+                description: self.description.into(),
+                criterion: self.criterion.into(),
+                max_steps: self.max_steps,
+                starter: String::new(),
+            },
+            solution: (!self.solution.is_empty()).then(|| self.solution.to_owned()),
+            scenario: self.scenario(opponents)?,
+        })
     }
 
     fn scenario(self, opponents: usize) -> ApiResult<Scenario> {
@@ -357,33 +373,90 @@ pub(super) fn commands(features: Features) -> Vec<Command> {
     list
 }
 
+// Краткое описание учебной карты не раскрывает административные данные.
+#[derive(Serialize)]
+pub(super) struct LevelSummary {
+    pub id: String,
+    pub title: String,
+    pub difficulty: String,
+    pub description: String,
+    pub criterion: String,
+    pub max_steps: u64,
+    pub starter: String,
+}
+
+pub(super) struct Lesson {
+    pub level: LevelSummary,
+    pub solution: Option<String>,
+    pub scenario: Scenario,
+}
+
 #[derive(Serialize)]
 struct LevelDetail {
     #[serde(flatten)]
-    level: Level,
+    level: LevelSummary,
     commands: Vec<Command>,
     goal: Option<CellPosition>,
     board: ArenaView,
+    ticks_per_second: u16,
+    score_mode: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    solution: Option<String>,
 }
 
-async fn levels() -> Json<[Level; 6]> {
-    Json(LEVELS)
+async fn levels() -> ApiResult<Json<Vec<LevelSummary>>> {
+    // Старые самостоятельные задания сохраняют свои адреса и черновики.
+    let mut list = LEVELS[..3]
+        .iter()
+        .map(|level| level.lesson(0).map(|lesson| lesson.level))
+        .collect::<ApiResult<Vec<_>>>()?;
+    let saved = super::admin::training_lessons().map_err(|_| ApiError::internal())?;
+    // Первые шаги уже доступны по прежнему адресу /first.
+    list.extend(
+        saved
+            .into_iter()
+            .filter(|lesson| lesson.level.id != "first-steps")
+            .map(|lesson| lesson.level),
+    );
+    // Последовательность изучения команд, циклов и условий.
+    list.sort_by_key(|level| match level.difficulty.as_str() {
+        "Начальный" => 0,
+        "Средний" => 1,
+        _ => 2,
+    });
+    Ok(Json(list))
 }
 
-fn find_level(id: &str) -> ApiResult<Level> {
-    LEVELS
+fn find_lesson(id: &str, opponents: usize) -> ApiResult<Lesson> {
+    if let Some(level) = LEVELS.into_iter().find(|level| level.id == id) {
+        // Совместимость с прямым адресом изолированной тренировки с виртуальными соперниками.
+        return level.lesson(opponents);
+    }
+    super::admin::training_lessons()
+        .map_err(|_| ApiError::internal())?
         .into_iter()
-        .find(|level| level.id == id)
+        .find(|lesson| lesson.level.id == id)
         .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "Уровень не найден."))
 }
 
 async fn level_detail(Path(id): Path<String>) -> ApiResult<Json<LevelDetail>> {
-    let level = find_level(&id)?;
+    let lesson = find_lesson(&id, 0)?;
+    let scenario = lesson.scenario;
+    let goal = match &scenario.config.training_objective {
+        Some(TrainingObjective::Reach(cell)) => Some(super::position(*cell)),
+        _ => None,
+    };
     Ok(Json(LevelDetail {
-        level,
-        commands: commands(level.features()),
-        goal: level.goal().map(super::position),
-        board: super::arena_view(&level.scenario(0)?.arena()?),
+        level: lesson.level,
+        commands: commands(scenario.features),
+        goal,
+        board: super::arena_view(&scenario.arena()?),
+        ticks_per_second: scenario.config.ticks_per_second,
+        score_mode: matches!(
+            scenario.config.training_objective,
+            None | Some(TrainingObjective::Steps(_))
+        ),
+        solution: lesson.solution,
     }))
 }
 
@@ -410,8 +483,8 @@ async fn check(
     Path(id): Path<String>,
     body: Result<Json<Source>, JsonRejection>,
 ) -> ApiResult<Json<serde_json::Value>> {
-    let level = find_level(&id)?;
-    Program::check(&source(body)?, level.features(), Limits::default())
+    let lesson = find_lesson(&id, 0)?;
+    Program::check(&source(body)?, lesson.scenario.features, Limits::default())
         .map_err(ApiError::diagnostic)?;
     Ok(Json(serde_json::json!({ "valid": true })))
 }
@@ -625,7 +698,6 @@ async fn create(
     Path(id): Path<String>,
     body: Result<Json<Source>, JsonRejection>,
 ) -> ApiResult<(StatusCode, Json<SessionView>)> {
-    let level = find_level(&id)?;
     let body = body
         .map_err(|error| source(Err(error)).expect_err("invalid request"))?
         .0;
@@ -635,7 +707,8 @@ async fn create(
             "Можно добавить до 29 соперников.",
         ));
     }
-    create_session(&sessions, level.scenario(body.opponents)?, &body.source)
+    let lesson = find_lesson(&id, body.opponents)?;
+    create_session(&sessions, lesson.scenario, &body.source)
 }
 
 pub(super) fn create_session(

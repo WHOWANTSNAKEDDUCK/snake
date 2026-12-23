@@ -170,7 +170,7 @@ async fn maps_rounds_and_credentials_restore_after_reopening_the_database() {
         "POST",
         "/api/admin/levels",
         &token,
-        data[1].clone(),
+        data[21].clone(),
     )
     .await;
     assert_eq!(status, StatusCode::CREATED);
@@ -180,11 +180,11 @@ async fn maps_rounds_and_credentials_restore_after_reopening_the_database() {
         "POST",
         "/api/admin/levels",
         &token,
-        data[2].clone(),
+        data[22].clone(),
     )
     .await;
     let competition = json!({
-        "title":"Школьный турнир","description":"Два раунда","ready":true,"players":1,
+        "title":"Школьный турнир","description":"Два раунда","ready":true,"players":2,
         "rounds":[{"level_id":second["id"],"writing_seconds":150},{"level_id":id,"writing_seconds":60}]
     });
     let (status, saved, _) = request(
@@ -198,7 +198,7 @@ async fn maps_rounds_and_credentials_restore_after_reopening_the_database() {
     assert_eq!(status, StatusCode::CREATED);
     let cid = saved["id"].as_i64().unwrap();
     let mut update = competition.clone();
-    update["players"] = 2.into();
+    update["players"] = 1.into();
     assert_eq!(
         request(
             &first_app,
@@ -211,7 +211,7 @@ async fn maps_rounds_and_credentials_restore_after_reopening_the_database() {
         .0,
         StatusCode::UNPROCESSABLE_ENTITY
     );
-    let mut renamed = data[1].clone();
+    let mut renamed = data[21].clone();
     renamed["title"] = "Новая дорога".into();
     assert_eq!(
         request(
@@ -395,12 +395,12 @@ async fn preinstalled_levels_are_stable_and_deleted_competitions_free_lobby_slot
     let token = login(&app_before).await;
     let (_, levels, _) =
         request(&app_before, "GET", "/api/admin/levels", &token, Value::Null).await;
-    assert_eq!(levels.as_array().unwrap().len(), 21);
+    assert_eq!(levels.as_array().unwrap().len(), 30);
     let lanes = levels
         .as_array()
         .unwrap()
         .iter()
-        .find(|level| level["template_key"] == "parallel-4")
+        .find(|level| level["template_key"] == "contest-demo-food")
         .unwrap();
     let level_path = format!("/api/admin/levels/{}", lanes["id"]);
     assert_eq!(
@@ -532,7 +532,7 @@ async fn every_template_runs_real_dsl_via_the_preview_api() {
     let app = app(None, Some(PASSWORD));
     let token = login(&app).await;
     let data = templates(&app, &token).await;
-    assert_eq!(data.len(), 21);
+    assert_eq!(data.len(), 30);
     for (index, level) in data.into_iter().enumerate() {
         let (status, detail, _) =
             request(&app, "POST", "/api/admin/preview", &token, level.clone()).await;
@@ -540,7 +540,7 @@ async fn every_template_runs_real_dsl_via_the_preview_api() {
         let source = level["starter"].as_str().unwrap();
         if source.is_empty() {
             // Демо-раунды используют разные решения для разных стартов.
-            assert!((12..21).contains(&index));
+            assert!((12..30).contains(&index));
             continue;
         }
         let (status, mut board, _) = request(
@@ -576,7 +576,10 @@ async fn every_template_runs_real_dsl_via_the_preview_api() {
         let snakes = board["board"]["snakes"].as_array().unwrap();
         match index {
             0..=3 | 6..=8 => assert_eq!(board["success"], true, "{board}"),
-            4 => assert_eq!(snakes[0]["food_eaten"], 4),
+            4 => {
+                assert_eq!(board["success"], true, "{board}");
+                assert_eq!(snakes[0]["food_eaten"], 4);
+            }
             5 => {
                 assert_eq!(snakes.len(), 2);
                 assert!(
@@ -599,5 +602,40 @@ async fn every_template_runs_real_dsl_via_the_preview_api() {
                 .0,
             StatusCode::NO_CONTENT
         );
+    }
+}
+
+#[tokio::test]
+async fn only_compatible_competitive_maps_and_two_to_thirty_players_allowed() {
+    let app = app(None, Some(PASSWORD));
+    let token = login(&app).await;
+    let (_, list, _) = request(&app, "GET", "/api/admin/levels", &token, Value::Null).await;
+    let levels = list.as_array().unwrap();
+    let lesson = levels
+        .iter()
+        .find(|l| l["template_key"] == "first-steps")
+        .unwrap();
+    let duel = levels
+        .iter()
+        .find(|l| l["template_key"] == "contest-2-food")
+        .unwrap();
+    for (players, level, ready) in [
+        (1, duel, true),
+        (31, duel, true),
+        (2, lesson, true),
+        (2, lesson, false),
+        (3, duel, true),
+        (3, duel, false),
+    ] {
+        let (status, response, _) = request(
+            &app,
+            "POST",
+            "/api/admin/competitions",
+            &token,
+            json!({"title":"Проверка","description":"","ready":ready,"players":players,
+            "rounds":[{"level_id":level["id"],"writing_seconds":60}]}),
+        )
+        .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{response}");
     }
 }

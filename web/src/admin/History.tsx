@@ -35,6 +35,17 @@ export function History({ onChange }: { onChange: () => void }) {
     return () => { active = false; };
   }, [refresh]);
 
+  useEffect(() => {
+    if (busy || active) return;
+    let current = true;
+    const timer = window.setInterval(() => {
+      void adminRequest<Summary[]>("/history").then(value => {
+        if (current) setList(value);
+      }).catch(() => undefined);
+    }, 5000);
+    return () => { current = false; window.clearInterval(timer); };
+  }, [busy, active]);
+
   async function act(action: () => Promise<void>) {
     if(busy) return;
     setBusy(true);setError("");setMessage("");

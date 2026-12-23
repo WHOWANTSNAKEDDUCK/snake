@@ -1,9 +1,9 @@
 web/src/Training.tsx
 
---- Строки 19–19 ---
+--- Строки 18–18 ---
   const nextLevel = levels[levels.findIndex(item => item.id === id) + 1];
 
---- Строки 41–46 ---
+--- Строки 35–40 ---
   function selectLevel(nextId: string) {
     if (nextId === id) return;
     focusLesson.current = true;
@@ -11,21 +11,37 @@ web/src/Training.tsx
     setId(nextId);
   }
 
---- Строки 78–78 ---
-          <Workspace key={competitive ? level.id + ":" + opponents : level.id} level={level} client={competitive ? client : api} onNext={nextLevel ? () => selectLevel(nextLevel.id) : undefined} />
-
---- Строки 203–203 ---
-  const passed = session?.success && !stale;
-
---- Строки 227–232 ---
-    <section className="panel arena-panel" aria-label="Тренировочная арена">
-      <div className="panel-heading"><h2><Flag size={17} /> Арена</h2>
-        {playing && <span className="pill active">Идёт прогон</span>}
+--- Строки 55–62 ---
+          <select value={id} onChange={event => selectLevel(event.target.value)} disabled={!levels.length}>
+            {levels.map(item => <option value={item.id} key={item.id}>{item.difficulty} · {item.title}</option>)}
+          </select><ChevronDown size={16} aria-hidden="true" />
+        </span></label>
       </div>
-      <div className="arena-content">
+      {error ? <div className="load-error" role="alert">{error} <button onClick={() => setRetry(retry + 1)}>Повторить</button></div>
+        : level ? <>
+          <Workspace key={level.id} level={level} standaloneTraining onNext={nextLevel ? () => selectLevel(nextLevel.id) : undefined} />
+
+--- Строки 146–149 ---
+  function completed(next: Session) {
+    return next.success || Boolean(standaloneTraining && level.score_mode && next.finished && !next.diagnostic &&
+      !next.collision && next.board.snakes.length === 1 && next.board.snakes[0].alive && next.board.tick >= level.max_steps);
+  }
+
+--- Строки 201–201 ---
+  const passed = session && completed(session) && !stale;
+
+--- Строки 219–224 ---
+      {standaloneTraining && level.solution && <details className="training-solution">
+        <summary><span>Подглядеть решение</span><span>Скрыть решение</span></summary>
+        <p>Один из возможных вариантов. Твой алгоритм не изменится.</p>
+        <pre><code>{level.solution}</code></pre>
+      </details>}
+      <div role="status" className={"report " + notice}>
+
+--- Строки 235–235 ---
         {passed && <TrainingSuccess key={runNumber} onNext={onNext} />}
 
---- Строки 288–298 ---
+--- Строки 291–300 ---
 function TrainingSuccess({ onNext }: { onNext?: () => void }) {
   return <div className="training-success">
     <span className="success-icon" aria-hidden="true">
@@ -36,4 +52,3 @@ function TrainingSuccess({ onNext }: { onNext?: () => void }) {
     <strong role="status">Задание выполнено!</strong>
     {onNext && <button className="live-primary" onClick={onNext}>Следующее задание <ArrowRight size={16} /></button>}
   </div>;
-}
