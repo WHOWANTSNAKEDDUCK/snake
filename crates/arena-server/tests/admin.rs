@@ -306,6 +306,52 @@ async fn maps_rounds_and_credentials_restore_after_reopening_the_database() {
         .0,
         StatusCode::CONFLICT
     );
+    let delete_path = format!("/api/admin/competitions/{cid}");
+    assert_eq!(
+        request(&reopened, "DELETE", &delete_path, "", Value::Null)
+            .await
+            .0,
+        StatusCode::UNAUTHORIZED
+    );
+    let (_, active, _) = request(
+        &reopened,
+        "GET",
+        "/api/admin/competitions",
+        &token,
+        Value::Null,
+    )
+    .await;
+    assert_eq!(active.as_array().unwrap().len(), 1);
+    assert_eq!(
+        request(
+            &reopened,
+            "DELETE",
+            &format!("/api/admin/competitions/{}", copy["id"]),
+            &token,
+            Value::Null
+        )
+        .await
+        .0,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(
+        request(&reopened, "DELETE", &delete_path, &token, Value::Null)
+            .await
+            .0,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(
+        request(
+            &reopened,
+            "GET",
+            &format!("/api/admin/history/{cid}"),
+            &token,
+            Value::Null
+        )
+        .await
+        .0,
+        StatusCode::NOT_FOUND
+    );
     let (_, unused, _) = request(
         &reopened,
         "POST",
@@ -342,7 +388,7 @@ async fn maps_rounds_and_credentials_restore_after_reopening_the_database() {
 }
 
 #[tokio::test]
-async fn preinstalled_levels_are_stable_and_quick_competitions_open_the_lobby_atomically() {
+async fn preinstalled_levels_are_stable_and_deleted_competitions_free_lobby_slots() {
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("arena.sqlite3");
     let app_before = app(Some(&path), Some(PASSWORD));
@@ -363,29 +409,94 @@ async fn preinstalled_levels_are_stable_and_quick_competitions_open_the_lobby_at
             .0,
         StatusCode::CONFLICT
     );
-    let path_quick = "/api/admin/competitions/quick";
-    assert_eq!(
-        request(&app_before, "POST", path_quick, "", Value::Null)
-            .await
-            .0,
-        StatusCode::UNAUTHORIZED
-    );
-    for _ in 0..4 {
-        let (status, event, _) =
-            request(&app_before, "POST", path_quick, &token, Value::Null).await;
+    let mut ids = Vec::new();
+    for i in 0..5 {
+        let (status, event, _) = request(
+            &app_before,
+            "POST",
+            "/api/admin/competitions",
+            &token,
+            json!({
+                "title":format!("Кубок {i}"),"description":"","players":4,"ready":true,
+                "rounds":[{"level_id":lanes["id"],"writing_seconds":60}]
+            }),
+        )
+        .await;
         assert_eq!(status, StatusCode::CREATED, "{event}");
         assert_eq!(event["rounds"][0]["level_id"], lanes["id"]);
         assert_eq!(event["rounds"][0]["writing_seconds"], 60);
         let live_path = format!("/api/admin/live/{}", event["id"]);
-        let (status, live, _) = request(&app_before, "GET", &live_path, &token, Value::Null).await;
-        assert_eq!(status, StatusCode::OK, "{live}");
-        assert_eq!(live["event"]["phase"], "lobby");
+        ids.push(event["id"].as_i64().unwrap());
+        let (status, _, _) = request(
+            &app_before,
+            "POST",
+            &live_path,
+            &token,
+            json!({"action":"open"}),
+        )
+        .await;
+        assert_eq!(
+            status,
+            if i < 4 {
+                StatusCode::NO_CONTENT
+            } else {
+                StatusCode::SERVICE_UNAVAILABLE
+            }
+        );
     }
     assert_eq!(
-        request(&app_before, "POST", path_quick, &token, Value::Null)
-            .await
-            .0,
-        StatusCode::SERVICE_UNAVAILABLE
+        request(
+            &app_before,
+            "DELETE",
+            &format!("/api/admin/competitions/{}", ids[0]),
+            &token,
+            Value::Null
+        )
+        .await
+        .0,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(
+        request(
+            &app_before,
+            "POST",
+            &format!("/api/admin/live/{}", ids[4]),
+            &token,
+            json!({"action":"open"})
+        )
+        .await
+        .0,
+        StatusCode::NO_CONTENT
+    );
+    // Завершённая запись также освобождает место.
+    let conn = rusqlite::Connection::open(&path).unwrap();
+    conn.execute(
+        "UPDATE live_events SET phase='finished' WHERE competition_id=?1",
+        [ids[1]],
+    )
+    .unwrap();
+    let (_, replacement, _) = request(
+        &app_before,
+        "POST",
+        "/api/admin/competitions",
+        &token,
+        json!({
+            "title":"Следующий кубок","description":"","players":4,"ready":true,
+            "rounds":[{"level_id":lanes["id"],"writing_seconds":60}]
+        }),
+    )
+    .await;
+    assert_eq!(
+        request(
+            &app_before,
+            "POST",
+            &format!("/api/admin/live/{}", replacement["id"]),
+            &token,
+            json!({"action":"open"})
+        )
+        .await
+        .0,
+        StatusCode::NO_CONTENT
     );
     let (_, list, _) = request(
         &app_before,
@@ -396,6 +507,17 @@ async fn preinstalled_levels_are_stable_and_quick_competitions_open_the_lobby_at
     )
     .await;
     assert_eq!(list.as_array().unwrap().len(), 4);
+    for route in [
+        "/api/admin/competitions/quick",
+        "/api/admin/competitions/demo",
+    ] {
+        assert!(
+            !request(&app_before, "POST", route, &token, Value::Null)
+                .await
+                .0
+                .is_success()
+        );
+    }
     drop(app_before);
 
     let restored = app(Some(&path), None);

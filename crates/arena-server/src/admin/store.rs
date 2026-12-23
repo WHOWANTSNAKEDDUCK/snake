@@ -269,7 +269,10 @@ fn load_rounds(db: &Connection, mut competition: Competition) -> Result<Competit
 
 pub(super) fn list_competitions(db: &Connection) -> Result<Vec<Competition>> {
     let mut statement = db.prepare(
-        "SELECT id, code, title, description, players, status FROM competitions ORDER BY id DESC",
+        "SELECT id, code, title, description, players, status FROM competitions c
+         WHERE status<>'archived' AND NOT EXISTS(
+             SELECT 1 FROM live_events e WHERE e.competition_id=c.id AND e.phase='finished'
+         ) ORDER BY id DESC",
     )?;
     statement
         .query_map([], read_competition)?
@@ -422,53 +425,18 @@ pub(super) fn archive(db: &Connection, id: i64) -> Result<Competition> {
     get_competition(db, id)
 }
 
-pub(super) fn create_demo(db: &mut Connection) -> Result<Competition> {
-    let rounds = super::levels::DEMO_KEYS
-        .into_iter()
-        .map(|key| preset_round(db, key, None))
-        .collect::<Result<Vec<_>>>()?;
-    save_competition(
-        db,
-        None,
-        CompetitionInput {
-            title: "Демо · Школьный кубок".into(),
-            description: "Три раунда с постепенным усложнением.".into(),
-            players: 4,
-            ready: true,
-            rounds,
-        },
-    )
-}
-
-fn preset_round(db: &Connection, key: &str, duration: Option<u32>) -> Result<RoundInput> {
-    let level_id = db.query_row("SELECT id FROM levels WHERE template_key=?1", [key], |r| {
-        r.get(0)
-    })?;
-    let level = get_level(db, level_id)?.definition;
-    Ok(RoundInput {
-        level_id,
-        writing_seconds: duration.unwrap_or(level.writing_seconds),
-    })
-}
-
-// Создаёт пробное соревнование и открывает зал ожидания в одной транзакции.
-pub(super) fn quick_competition(db: &mut Connection) -> Result<Competition> {
+/// Удаляет соревнование вместе с участниками, решениями и результатами.
+pub(super) fn delete_competition(db: &mut Connection, id: i64) -> Result<()> {
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    let round = preset_round(&tx, "parallel-4", Some(60))?;
-    let id = write_competition(
-        &tx,
-        None,
-        CompetitionInput {
-            title: "Пробное соревнование".into(),
-            description: "Один раунд для знакомства с платформой.".into(),
-            players: 4,
-            ready: true,
-            rounds: vec![round],
-        },
-    )?;
-    super::live::open_lobby(&tx, id)?;
+    // Удаляем дочерние записи до родительских, сохраняя общую библиотеку уровней.
+    tx.execute("DELETE FROM round_results WHERE competition_id=?1", [id])?;
+    tx.execute("DELETE FROM frozen_programs WHERE competition_id=?1", [id])?;
+    tx.execute("DELETE FROM drafts WHERE competition_id=?1", [id])?;
+    if tx.execute("DELETE FROM competitions WHERE id=?1", [id])? == 0 {
+        return Err(Error::missing("Соревнование не найдено."));
+    }
     tx.commit()?;
-    get_competition(db, id)
+    Ok(())
 }
 
 #[cfg(test)]
@@ -501,7 +469,7 @@ mod tests {
         db.execute("UPDATE rounds SET level_snapshot=?1", [&definition])
             .unwrap();
         drop(db);
-        let migrated = open(Some(&path), None).unwrap().into_inner().unwrap();
+        let mut migrated = open(Some(&path), None).unwrap().into_inner().unwrap();
         assert_eq!(
             migrated
                 .query_row(
@@ -531,5 +499,24 @@ mod tests {
             1
         );
         assert!(insert_competition(&migrated, "Новый кубок", "", 30, "draft").unwrap() > 42);
+        assert_eq!(list_competitions(&migrated).unwrap().len(), 1);
+        delete_competition(&mut migrated, 42).unwrap();
+        for table in [
+            "round_results",
+            "frozen_programs",
+            "contestants",
+            "live_events",
+            "rounds",
+        ] {
+            assert_eq!(
+                migrated
+                    .query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |row| row
+                        .get::<_, u32>(0))
+                    .unwrap(),
+                0
+            );
+        }
+        assert!(get_level(&migrated, 1).is_ok());
+        assert_eq!(list_competitions(&migrated).unwrap().len(), 1);
     }
 }

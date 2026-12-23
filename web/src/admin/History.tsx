@@ -1,7 +1,7 @@
 // Просмотр истории соревнований, результатов, исходников и выгрузка таблиц.
 
 import { useEffect, useState } from "react";
-import { Archive, Copy, Download, Search } from "lucide-react";
+import { Archive, Copy, Download, Search, Trash2 } from "lucide-react";
 import { adminRequest, type Competition } from "./model";
 import { playerStatus, type ResultRow, type Snapshot } from "../live/model";
 
@@ -40,6 +40,15 @@ export function History({ onChange }: { onChange: () => void }) {
     setBusy(true);setError("");setMessage("");
     try { await action(); } catch(failure) { setError((failure as Error).message); } finally { setBusy(false); }
   }
+  function remove(entry: Summary) {
+    if (!window.confirm(`Удалить соревнование «${entry.title}» и его результаты?`)) return;
+    void act(async () => {
+      await adminRequest(`/competitions/${entry.id}`, "DELETE");
+      setList(all => all.filter(item => item.id !== entry.id));
+      setActive(undefined); setDetail(undefined); setSource(undefined);
+      onChange(); setMessage("Соревнование удалено.");
+    });
+  }
   const filtered = list.filter(entry => {
     const time = entry.finished_ms ?? entry.created_ms;
     return entry.title.toLocaleLowerCase("ru").includes(search.trim().toLocaleLowerCase("ru")) &&
@@ -56,6 +65,7 @@ export function History({ onChange }: { onChange: () => void }) {
           await adminRequest<Competition>(`/competitions/${active.id}/duplicate`, "POST");
           onChange();setMessage("Копия создана в разделе «Соревнования».");
         })}><Copy size={16}/> Дублировать</button>
+        <button disabled={busy} onClick={() => remove(active)}><Trash2 size={16}/> Удалить</button>
         {active.status !== "archived" && <button disabled={busy} onClick={() => {
           if (window.confirm("Архивировать соревнование? Результаты останутся доступны.")) void act(async () => {
             await adminRequest(`/competitions/${active.id}/archive`, "POST");
@@ -76,13 +86,13 @@ export function History({ onChange }: { onChange: () => void }) {
       {filtered.map(entry => <div className="resource-row" key={entry.id}><div>
         <strong>{entry.title}</strong><small>{entry.status==="archived"?"Архив":"Завершено"} · раундов: {entry.round_count} · {entry.finished_ms
           ? new Date(entry.finished_ms).toLocaleDateString("ru") : entry.created_ms ? "создано " + new Date(entry.created_ms).toLocaleDateString("ru") : "дата не сохранена"}</small></div>
-        <button disabled={busy} onClick={() => void act(async () => {
+        <div className="action-row"><button disabled={busy} onClick={() => void act(async () => {
           setDetail(await adminRequest<Detail>(`/history/${entry.id}`));
           setActive(entry);setRound(0);setSource(undefined);
-        })}>Открыть результаты</button></div>)}
+        })}>Открыть результаты</button><button disabled={busy} onClick={() => remove(entry)}><Trash2 size={15}/> Удалить</button></div></div>)}
     </div> : <>
       <div className="panel live-results"><h2>Общий зачёт</h2>
-        <p>Баллы за раунд: лимит участников + 1 − место. Равный результат делит место. Раунд без результата даёт 0 баллов.</p>
+        <p>В соревновательных режимах баллы зависят от числа допущенных участников и места. При ничьей баллы разделённых мест усредняются. Раунд без результата даёт 0 баллов.</p>
         {detail.totals.length ? <ol className="overall">{detail.totals.map((person,index) =>
           <li key={index}><strong>{person.place}. {person.name}</strong><span>{person.points} б.</span></li>)}</ol> : <p>Результатов пока нет.</p>}
       </div>

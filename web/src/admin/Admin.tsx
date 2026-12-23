@@ -39,7 +39,7 @@ export default function Admin() {
     return () => { active = false; };
   }, []);
 
-  if (authorized) return <Dashboard onLogout={() => { setPassword(""); setAuthorized(false); }} />;
+  if (authorized) return <Dashboard onLogout={() => { setPassword(""); setAuthorized(false); location.replace("/"); }} />;
   return <main className="admin-login">
     <div className="panel login-panel">
       <Brand />
@@ -72,7 +72,10 @@ function Dashboard({ onLogout }: { onLogout: () => void }) {
   const [loading, setLoading] = useState(true);
   const [retry, setRetry] = useState(0);
   const [busy, setBusy] = useState(false);
-  const [form, setForm] = useState<{ draft: Draft; id?: number; key: number }>(() => ({ draft: blankLevel(), key: 0 }));
+  const [form, setForm] = useState<{ draft: Draft; id?: number; template?: boolean; key: number }>(() => ({ draft: blankLevel(), key: 0 }));
+  const [formDirty, setFormDirty] = useState(false);
+  const [formBusy, setFormBusy] = useState(false);
+  const leaving = useRef(false);
   const sequence = useRef(0);
   const [competitionForm, setCompetitionForm] = useState<{ original?: Competition; levelId?: number }>();
   const templates = levels.filter(level => level.template_key);
@@ -89,19 +92,44 @@ function Dashboard({ onLogout }: { onLogout: () => void }) {
     return () => { active = false; };
   }, [retry]);
 
+  useEffect(() => {
+    if (!formDirty && !formBusy) return;
+    const warn = (event: BeforeUnloadEvent) => { if (!leaving.current) { event.preventDefault(); event.returnValue = ""; } };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [formDirty, formBusy]);
+
+  useEffect(() => {
+    if (busy || conduct !== null || (page !== "overview" && page !== "competitions")) return;
+    let active = true;
+    const refresh = () => adminRequest<Competition[]>("/competitions").then(value => {
+      if (active) setCompetitions(value);
+    }).catch(() => undefined);
+    void refresh();
+    const timer = window.setInterval(refresh, 5000);
+    return () => { active = false; window.clearInterval(timer); };
+  }, [page, conduct, busy]);
+
+  function allowLeave() {
+    return !formBusy && (!formDirty || window.confirm("На карте есть несохранённые изменения. Выйти без сохранения?"));
+  }
   function navigate(next: Page) {
+    if (!allowLeave()) return false;
     if (conduct !== null) { history.replaceState(null, "", "/admin"); setConduct(null); }
+    if (next === "constructor") setForm({ draft: blankLevel(), key: ++sequence.current });
+    setFormDirty(false);
     setPage(next); setError(""); setNotice("");
     if (next === "competitions") setCompetitionForm(undefined);
+    return true;
   }
-  function openLevel(draft = blankLevel(), id?: number) {
-    setForm({ draft, id, key: ++sequence.current });
-    navigate("constructor");
+  function openLevel(draft = blankLevel(), id?: number, template = false) {
+    if (!navigate("constructor")) return;
+    setForm({ draft, id, template, key: ++sequence.current });
   }
   function upsert(level: SavedLevel) {
     setLevels(all => [level, ...all.filter(item => item.id !== level.id)]);
     const { id, template_key: _templateKey, ...draft } = level;
-    setForm(value => ({ ...value, id, draft }));
+    setForm(value => ({ ...value, id, draft, template: false }));
   }
   function showConduct(id: number) {
     history.replaceState(null, "", "/admin/live/" + id);
@@ -109,19 +137,11 @@ function Dashboard({ onLogout }: { onLogout: () => void }) {
     setConduct(id);
   }
   function newCompetition(levelId?: number) {
-    navigate("competitions");
+    if (!navigate("competitions")) return;
     setCompetitionForm({ levelId });
   }
-  function quickCompetition() {
-    void perform(async () => {
-      const event = await adminRequest<Competition>("/competitions/quick", "POST");
-      saveCompetition(event);
-      setNotice("Подключение открыто.");
-      showConduct(event.id);
-    });
-  }
   function saveCompetition(value: Competition) {
-    setCompetitions(all => [value, ...all.filter(item => item.id !== value.id)].sort((a, b) => b.id - a.id));
+    setCompetitions(all => [...(value.status === "archived" ? [] : [value]), ...all.filter(item => item.id !== value.id)].sort((a, b) => b.id - a.id));
     setCompetitionForm(undefined); setNotice("Соревнование сохранено.");
   }
   async function perform(action: () => Promise<void>) {
@@ -141,7 +161,10 @@ function Dashboard({ onLogout }: { onLogout: () => void }) {
           aria-current={page === target ? "page" : undefined} onClick={() => navigate(target)}><Icon size={17} />{label}</button>)}
       </nav>
       <div className="sidebar-end"><a href="/training">Открыть тренировку</a>
-        <button disabled={busy} onClick={() => void perform(async () => { await adminRequest("/session", "DELETE"); onLogout(); })}><LogOut size={16} /> Выход</button></div>
+        <button disabled={busy || formBusy} onClick={() => {
+          if (!allowLeave()) return;
+          void perform(async () => { await adminRequest("/session", "DELETE"); leaving.current = true; onLogout(); });
+        }}><LogOut size={16} /> Выход</button></div>
     </aside>
     <main className="admin-main">
       {error && <p className="admin-alert" role="alert">{error} <button type="button" onClick={() => { setLoading(true); setRetry(value => value + 1); }}>Обновить</button></p>}
@@ -155,7 +178,6 @@ function Dashboard({ onLogout }: { onLogout: () => void }) {
               <strong>{competitions.filter(item => item.status !== "archived").length}</strong>
               <div className="action-row">
                 <button className="admin-primary" onClick={() => newCompetition()}><Plus size={16} /> Создать соревнование</button>
-                <button disabled={busy} onClick={quickCompetition}>Открыть пробное соревнование</button>
               </div>
             </section>
             <section className="panel overview-card">
@@ -168,7 +190,8 @@ function Dashboard({ onLogout }: { onLogout: () => void }) {
             </section>
           </div>
         </>}
-        {page === "constructor" && <LevelForm key={form.key} initial={form.draft} id={form.id} onSaved={upsert} />}
+        {page === "constructor" && <LevelForm key={form.key} initial={form.draft} id={form.id} template={form.template}
+          onSaved={upsert} onDirty={setFormDirty} onBusy={setFormBusy} onClose={() => navigate("library")} onNew={() => openLevel()} />}
         {page === "history" && <History onChange={() => { void adminRequest<Competition[]>("/competitions").then(setCompetitions).catch(error=>setError(error.message)); }} />}
         {page === "library" && <>
           <div className="section-lead"><div><h1>Библиотека уровней</h1><p>Выбери готовую карту для раунда или сделай редактируемую копию.</p></div>
@@ -189,7 +212,7 @@ function Dashboard({ onLogout }: { onLogout: () => void }) {
             {templates.map(({ id, template_key: _templateKey, ...template }) => <div className="resource-row" key={id}><div><strong>{template.title}</strong>
               <small>{difficulties[template.difficulty]} · до {template.players} чел.</small><small>{template.description}</small></div>
               <div className="action-row"><button onClick={() => newCompetition(id)}>Использовать</button>
-                <button onClick={() => openLevel({ ...template, title: template.title + " — копия" })}>Создать копию</button></div>
+                <button onClick={() => openLevel(template, undefined, true)}>Открыть в конструкторе</button></div>
             </div>)}
           </section>
         </>}
@@ -202,13 +225,7 @@ function Dashboard({ onLogout }: { onLogout: () => void }) {
           }} cancel={() => setCompetitionForm(undefined)} />
           : <>
             <div className="section-lead"><div><h1>Соревнования</h1></div>
-              <div className="action-row"><button disabled={busy} onClick={quickCompetition}>Открыть пробное соревнование</button>
-              <button disabled={busy} onClick={() => void perform(async () => {
-                const demo=await adminRequest<Competition>("/competitions/demo","POST");
-                saveCompetition(demo);
-                setNotice("Демонстрационное соревнование из трёх уровней готово.");
-              })}>Создать демонстрацию</button>
-              <button className="admin-primary" onClick={() => newCompetition()}><Plus size={17} /> Создать соревнование</button></div></div>
+              <button className="admin-primary" onClick={() => newCompetition()}><Plus size={17} /> Создать соревнование</button></div>
             <section className="panel resource-list">
               <div className="panel-heading resource-head"><h2>Название</h2><span>Код и статус</span><span>Действия</span></div>
               {!competitions.length && <p className="empty-text">Соревнований пока нет. Создай первое и добавь уровень из библиотеки.</p>}
@@ -225,6 +242,15 @@ function Dashboard({ onLogout }: { onLogout: () => void }) {
                       setNotice("Соревнование в архиве.");
                     });
                   }}>Архивировать</button>}
+                  <button disabled={busy} onClick={() => {
+                    if (window.confirm(`Удалить соревнование «${event.title}» и его данные? Если оно запущено, проведение будет остановлено.`)) {
+                      void perform(async () => {
+                        await adminRequest(`/competitions/${event.id}`, "DELETE");
+                        setCompetitions(all => all.filter(item => item.id !== event.id));
+                        setNotice("Соревнование удалено.");
+                      });
+                    }
+                  }}>Удалить</button>
                 </div>
               </div>)}
             </section>

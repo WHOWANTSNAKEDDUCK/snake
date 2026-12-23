@@ -175,11 +175,12 @@ pub(super) fn router(state: Arc<AdminStore>) -> Router {
             "/competitions",
             get(list_competitions).post(create_competition),
         )
-        .route("/competitions/{id}", axum::routing::put(update_competition))
+        .route(
+            "/competitions/{id}",
+            axum::routing::put(update_competition).delete(delete_competition),
+        )
         .route("/competitions/{id}/duplicate", post(duplicate))
         .route("/competitions/{id}/archive", post(archive))
-        .route("/competitions/demo", post(demo))
-        .route("/competitions/quick", post(quick))
         .route("/preview", post(preview))
         .route("/preview/check", post(preview_check))
         .route("/preview/sessions", post(preview_create))
@@ -422,15 +423,15 @@ async fn archive(
         .map(Json)
 }
 
-async fn demo(State(state): State<Arc<AdminStore>>) -> Result<Json<store::Competition>> {
-    state.database(store::create_demo).await.map(Json)
-}
-
-async fn quick(
+async fn delete_competition(
     State(state): State<Arc<AdminStore>>,
-) -> Result<(StatusCode, Json<store::Competition>)> {
-    let competition = state.database(store::quick_competition).await?;
-    Ok((StatusCode::CREATED, Json(competition)))
+    Path(id): Path<i64>,
+) -> Result<StatusCode> {
+    let service = state.clone();
+    state
+        .database(move |db| service.live.delete_competition(db, id))
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 pub(super) fn competitive_practice(id: &str, opponents: usize) -> Option<Scenario> {

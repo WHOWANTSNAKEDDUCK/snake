@@ -165,7 +165,7 @@ fn arm(tx: &Transaction<'_>, e: &Event, ordinal: i64) -> Result<()> {
     Ok(())
 }
 
-pub(in crate::admin) fn open_lobby(db: &Connection, id: i64) -> Result<()> {
+fn open_lobby(db: &Connection, id: i64) -> Result<()> {
     let open: i64 = db.query_row(
         "SELECT COUNT(*) FROM live_events WHERE phase<>'finished'",
         [],

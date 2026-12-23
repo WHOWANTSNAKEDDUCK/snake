@@ -178,11 +178,19 @@ export function MapEditor({ draft, change }: { draft: Draft; change: (data: Part
           onPointerLeave={() => setCursor(null)} />
       </div>
       <div className="map-options">
-        <label>Ширина <input type="number" min={4} max={40} value={draft.width} onChange={event => {
-          const width = event.target.valueAsNumber; if (width >= 4 && width <= 40) commit({ width });
+        <label>Ширина <input key={draft.width} type="number" min={4} max={40} defaultValue={draft.width} onKeyDown={event => {
+          if (event.key === "Enter") event.currentTarget.blur();
+        }} onBlur={event => {
+          const width = event.target.valueAsNumber;
+          if (Number.isInteger(width) && width >= 4 && width <= 40 && width !== draft.width) commit({ width });
+          else event.target.value = String(draft.width);
         }} /></label>
-        <label>Высота <input type="number" min={4} max={40} value={draft.height} onChange={event => {
-          const height = event.target.valueAsNumber; if (height >= 4 && height <= 40) commit({ height });
+        <label>Высота <input key={draft.height} type="number" min={4} max={40} defaultValue={draft.height} onKeyDown={event => {
+          if (event.key === "Enter") event.currentTarget.blur();
+        }} onBlur={event => {
+          const height = event.target.valueAsNumber;
+          if (Number.isInteger(height) && height >= 4 && height <= 40 && height !== draft.height) commit({ height });
+          else event.target.value = String(draft.height);
         }} /></label>
         <span className="map-cursor">{cursor ? `x ${cursor.x} · y ${cursor.y}` : ""}</span>
       </div>

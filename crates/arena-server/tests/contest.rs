@@ -553,6 +553,124 @@ async fn websocket_redacts_sources_and_restart_marks_active_match_interrupted() 
 }
 
 #[tokio::test]
+async fn deleting_running_competition_stops_match_and_preserves_other_records() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("contest.sqlite3");
+    let (app, state) = server(&path, Some(PASSWORD));
+    let admin = login(&app).await;
+    let (manage, contest, code) = setup(&app, &admin).await;
+    let (other, _, _) = setup(&app, &admin).await;
+    assert_eq!(
+        control(&app, &manage, &admin, json!({"action":"open"})).await,
+        StatusCode::NO_CONTENT
+    );
+    let (_, _, player) = join(&app, &code, "Игрок").await;
+    assert_eq!(
+        control(&app, &manage, &admin, json!({"action":"start"})).await,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(
+        request(
+            &app,
+            "PUT",
+            &format!("{contest}/draft"),
+            &player,
+            draft(0, "повторять всегда\n вправо\nконец", true)
+        )
+        .await
+        .0,
+        StatusCode::OK
+    );
+    assert_eq!(
+        control(&app, &manage, &admin, json!({"action":"stop","ordinal":0})).await,
+        StatusCode::NO_CONTENT
+    );
+    let worker = tokio::spawn(state.run_contests());
+    let conn = rusqlite::Connection::open(&path).unwrap();
+    let id: i64 = manage.rsplit('/').next().unwrap().parse().unwrap();
+    let phase = || {
+        conn.query_row(
+            "SELECT phase FROM live_events WHERE competition_id=?1",
+            [id],
+            |r| r.get::<_, String>(0),
+        )
+        .unwrap()
+    };
+    for _ in 0..50 {
+        if phase() == "countdown" {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert_eq!(phase(), "countdown");
+    conn.execute(
+        "UPDATE live_events SET deadline_ms=1 WHERE competition_id=?1",
+        [id],
+    )
+    .unwrap();
+    for _ in 0..50 {
+        if phase() == "match" {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert_eq!(phase(), "match");
+    let delete = format!("/api/admin/competitions/{id}");
+    assert_eq!(
+        request(&app, "DELETE", &delete, &player, Value::Null)
+            .await
+            .0,
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        request(&app, "DELETE", &delete, &admin, Value::Null)
+            .await
+            .0,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(
+        request(&app, "GET", &format!("{contest}/display"), "", Value::Null)
+            .await
+            .0,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        request(&app, "GET", &other, &admin, Value::Null).await.0,
+        StatusCode::OK
+    );
+    for table in [
+        "competitions",
+        "rounds",
+        "live_events",
+        "contestants",
+        "drafts",
+        "frozen_programs",
+        "round_results",
+    ] {
+        let column = if table == "competitions" {
+            "id"
+        } else {
+            "competition_id"
+        };
+        assert_eq!(
+            conn.query_row(
+                &format!("SELECT COUNT(*) FROM {table} WHERE {column}=?1"),
+                [id],
+                |r| r.get::<_, i64>(0)
+            )
+            .unwrap(),
+            0
+        );
+    }
+    assert_eq!(
+        conn.query_row("SELECT COUNT(*) FROM levels", [], |r| r.get::<_, i64>(0))
+            .unwrap(),
+        23
+    );
+    worker.abort();
+}
+
+#[tokio::test]
 async fn round_without_eligible_programs_still_persists_results() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("contest.sqlite3");

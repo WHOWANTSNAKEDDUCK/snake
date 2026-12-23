@@ -126,7 +126,7 @@ npm run check --prefix web
 npm run build --prefix web
 ```
 
-Последний локальный прогон: **67 тестов прошли**. Один отдельный нагрузочный сценарий запускается явно командой `cargo test --release --locked -p arena-server --test contest classroom_load -- --ignored --nocapture`.
+Последний локальный прогон: **68 тестов прошли**. Один отдельный нагрузочный сценарий запускается явно командой `cargo test --release --locked -p arena-server --test contest classroom_load -- --ignored --nocapture`.
 
 ## Скриншоты
 

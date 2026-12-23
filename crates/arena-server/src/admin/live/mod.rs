@@ -4,8 +4,6 @@ mod db;
 mod history;
 mod matches;
 
-pub(super) use db::open_lobby;
-
 use std::{
     collections::BTreeMap,
     sync::{Arc, Mutex},
@@ -64,6 +62,18 @@ impl Default for Live {
             summaries: Mutex::default(),
             writes: Mutex::new((Instant::now(), 0)),
         }
+    }
+}
+
+impl Live {
+    pub(super) fn delete_competition(&self, conn: &mut Connection, id: i64) -> Result<()> {
+        // Тот же порядок блокировок, что при игровом шаге: база, затем активные матчи.
+        let mut active = self.matches.lock().map_err(|_| Error::unavailable())?;
+        let mut summaries = self.summaries.lock().map_err(|_| Error::unavailable())?;
+        super::store::delete_competition(conn, id)?;
+        active.remove(&id);
+        summaries.remove(&id);
+        Ok(())
     }
 }
 

@@ -77,6 +77,9 @@
 @media (max-width: 470px) {
   .round-row { grid-template-columns: minmax(0, 1fr) 78px; }
   .round-row .action-row { grid-column: 1 / -1; }
+  .resource-row { grid-template-columns: minmax(0, 1fr); }
+  .resource-row .action-row { justify-content: flex-start; }
+  .constructor-grid > *, .level-settings > * { min-width: 0; }
 }
 .preview-scores { margin: 0 0 10px; padding-left: 20px; font-size: 13px; color: var(--muted); }
 .history-filters { display: flex; flex-wrap: wrap; gap: 12px; padding: 14px; border-bottom: 1px solid var(--border); }

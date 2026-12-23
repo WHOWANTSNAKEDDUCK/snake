@@ -65,7 +65,7 @@ export function useLive(path: string, websocket: string) {
         if (active && !live) accept(data);
       } catch (failure) {
         if (!active || live) return;
-        terminal = failure instanceof RequestError && (failure.status === 401 || failure.status === 403);
+        terminal = failure instanceof RequestError && [401, 403, 404].includes(failure.status);
         if (terminal) setSnapshot(undefined);
         setError((failure as Error).message);
       }
