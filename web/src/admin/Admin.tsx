@@ -9,7 +9,7 @@ import { Conduct } from "../live/Conduct";
 import { History } from "./History";
 import { History as HistoryIcon } from "lucide-react";
 import { LevelForm } from "./LevelForm";
-import { adminRequest, blankLevel, competitionModes, difficulties, isCompetitionMap, statusLabels, type Competition, type Draft, type SavedLevel } from "./model";
+import { adminRequest, blankLevel, modeLabel, legacyRules, toSurvival, difficulties, isCompetitionMap, statusLabels, type Competition, type Draft, type SavedLevel } from "./model";
 import "./admin.css";
 
 type Page = "overview" | "competitions" | "constructor" | "library" | "history";
@@ -134,7 +134,7 @@ function Dashboard({ onLogout }: { onLogout: () => void }) {
   }
   function openLevel(draft = blankLevel(), id?: number, template = false) {
     if (!navigate("constructor")) return;
-    setForm({ draft, id, template, key: ++sequence.current });
+    setForm({ draft: { ...draft, vision_size: draft.vision_size ?? 11 }, id, template, key: ++sequence.current });
   }
   function upsert(level: SavedLevel) {
     setLevels(all => [level, ...all.filter(item => item.id !== level.id)]);
@@ -209,18 +209,19 @@ function Dashboard({ onLogout }: { onLogout: () => void }) {
           <section className="panel resource-list"><div className="panel-heading"><h2>Мои карты</h2></div>
             {!customLevels.length && <p className="empty-text">Сохранённых карт пока нет.</p>}
             {customLevels.map(level => <div className="resource-row" key={level.id}><div>
-              <strong>{level.title}</strong><small>{level.competition && competitionModes[level.competition.mode][0]} · {difficulties[level.difficulty]} · {level.width} × {level.height} · до {level.players} чел.</small>
+              <strong>{level.title}</strong><small>{modeLabel(level.competition)} · {difficulties[level.difficulty]} · {level.width} × {level.height} · обзор {level.vision_size ?? 11} × {level.vision_size ?? 11} · до {level.players} чел.</small>
             </div><div className="action-row"><button disabled={busy || !isCompetitionMap(level)} onClick={() => newCompetition(level.id)}>Использовать</button><button disabled={busy} onClick={() => void perform(async () => {
               const { id, template_key: _templateKey, ...draft } = await adminRequest<SavedLevel>("/levels/" + level.id);
-              openLevel(draft, id);
-            })}>Открыть</button><button disabled={busy} onClick={() => {
+              if (legacyRules(draft.competition)) openLevel(toSurvival(draft), undefined, true);
+              else openLevel(draft, id);
+            })}>{legacyRules(level.competition) ? "Создать копию для выживания" : "Открыть"}</button><button disabled={busy} onClick={() => {
               if (!window.confirm(`Удалить уровень «${level.title}»?`)) return;
               void perform(async () => { await adminRequest("/levels/" + level.id, "DELETE"); setLevels(all => all.filter(item => item.id !== level.id)); setNotice("Уровень удалён."); });
             }}>Удалить</button></div></div>)}
           </section>
           <section className="panel resource-list"><div className="panel-heading"><h2>Готовые карты</h2><span>{templates.length}</span></div>
             {templates.map(({ id, template_key: _templateKey, ...template }) => <div className="resource-row" key={id}><div><strong>{template.title}</strong>
-              <small>{template.competition && competitionModes[template.competition.mode][0]} · {difficulties[template.difficulty]} · {template.width} × {template.height} · до {template.players} чел.</small><small>{template.description}</small></div>
+              <small>{modeLabel(template.competition)} · {difficulties[template.difficulty]} · {template.width} × {template.height} · обзор {template.vision_size ?? 11} × {template.vision_size ?? 11} · до {template.players} чел.</small><small>{template.description}</small></div>
               <div className="action-row"><button onClick={() => newCompetition(id)}>Использовать</button>
                 <button onClick={() => openLevel(template, undefined, true)}>Посмотреть / редактировать</button></div>
             </div>)}

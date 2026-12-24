@@ -34,7 +34,7 @@ pub(super) fn open(
         0 => {
             tx.execute_batch(include_str!("001.sql"))?;
         }
-        1..=6 => {}
+        1..=9 => {}
         _ => return Err(Error::invalid("Версия базы новее версии сервера.")),
     }
     if version < 2 {
@@ -57,7 +57,9 @@ pub(super) fn open(
     if version < 4 {
         tx.execute_batch(include_str!("004.sql"))?;
         for (key, level) in super::levels::catalog() {
-            level.config().map_err(Error::invalid)?;
+            level
+                .config()
+                .map_err(|why| Error::invalid(format!("Шаблон {key}: {why}")))?;
             tx.execute(
                 "INSERT INTO levels (definition, template_key) VALUES (?1, ?2)",
                 params![serde_json::to_string(&level)?, key],
@@ -68,7 +70,9 @@ pub(super) fn open(
     if version < 5 {
         tx.execute_batch(include_str!("005.sql"))?;
         for (key, level) in super::levels::competition_catalog() {
-            level.config().map_err(Error::invalid)?;
+            level
+                .config()
+                .map_err(|why| Error::invalid(format!("Шаблон {key}: {why}")))?;
             tx.execute(
                 "INSERT INTO levels (definition, template_key) VALUES (?1, ?2)",
                 params![serde_json::to_string(&level)?, key],
@@ -79,7 +83,9 @@ pub(super) fn open(
     // Обновляем только встроенные карты; сохранённые снимки раундов и пользовательские карты неизменны.
     if version < 6 {
         for (key, level) in super::levels::competition_catalog() {
-            level.config().map_err(Error::invalid)?;
+            level
+                .config()
+                .map_err(|why| Error::invalid(format!("Шаблон {key}: {why}")))?;
             tx.execute(
                 "INSERT INTO levels (definition, template_key) VALUES (?1, ?2)
                  ON CONFLICT(template_key) DO UPDATE SET definition=excluded.definition",
@@ -87,6 +93,56 @@ pub(super) fn open(
             )?;
         }
         tx.pragma_update(None, "user_version", 6)?;
+    }
+    if version < 7 {
+        tx.execute_batch(include_str!("007.sql"))?;
+        // Обновляются только защищённые встроенные карты; их пользовательские копии,
+        // исходники, снимки прошедших раундов и результаты остаются нетронутыми.
+        for (key, level) in super::levels::catalog().chain(super::levels::competition_catalog()) {
+            level
+                .config()
+                .map_err(|why| Error::invalid(format!("Шаблон {key}: {why}")))?;
+            tx.execute(
+                "UPDATE levels SET definition=?1 WHERE template_key=?2",
+                params![serde_json::to_string(&level)?, key],
+            )?;
+        }
+        super::live::restore_legacy_writing(&tx)?;
+        tx.pragma_update(None, "user_version", 7)?;
+    }
+    if version < 8 {
+        // Обновляем только канонические встроенные карты. Архивные шаблоны, карты
+        // преподавателей, исходники и снимки ранее сыгранных раундов сохраняются.
+        for (key, level) in
+            super::levels::competition_catalog().filter(|(_, level)| level.is_survival())
+        {
+            tx.execute(
+                "UPDATE levels SET definition=?1 WHERE template_key=?2",
+                params![serde_json::to_string(&level)?, key],
+            )?;
+        }
+        // Незавершённое старое соревнование с несовместимым режимом нельзя
+        // честно продолжить в новой версии. Закрываем его, ничего не пересчитывая.
+        tx.execute("UPDATE competitions SET finished_ms=COALESCE(finished_ms,unixepoch()*1000)
+            WHERE id IN (SELECT e.competition_id FROM live_events e WHERE e.phase<>'finished' AND EXISTS (
+                SELECT 1 FROM rounds r WHERE r.competition_id=e.competition_id
+                AND json_extract(r.level_snapshot,'$.competition.mode') IN ('food_hunt','territory')))", [])?;
+        tx.execute("UPDATE live_events SET phase='finished',interrupted=1,deadline_ms=NULL,paused_ms=NULL
+            WHERE phase<>'finished' AND EXISTS (SELECT 1 FROM rounds r WHERE r.competition_id=live_events.competition_id
+                AND json_extract(r.level_snapshot,'$.competition.mode') IN ('food_hunt','territory'))", [])?;
+        tx.pragma_update(None, "user_version", 8)?;
+    }
+    if version < 9 {
+        // Уточнённые правила и геометрия влияют только на будущие соревнования.
+        for (key, level) in
+            super::levels::competition_catalog().filter(|(_, level)| level.is_survival())
+        {
+            tx.execute(
+                "UPDATE levels SET definition=?1 WHERE template_key=?2",
+                params![serde_json::to_string(&level)?, key],
+            )?;
+        }
+        tx.pragma_update(None, "user_version", 9)?;
     }
     tx.execute("UPDATE live_events SET phase='results', interrupted=1, deadline_ms=NULL WHERE phase='match'", [])?;
     // Пароль первого администратора сохраняется в виде хеша Argon2.
@@ -133,17 +189,25 @@ pub(super) struct SavedLevel {
 pub(super) fn list_levels(db: &Connection) -> Result<Vec<SavedLevel>> {
     let mut statement = db.prepare(
         "SELECT id, definition, template_key FROM levels
+         WHERE template_key IS NULL OR json_extract(definition,'$.competition.mode')='survival'
+             OR (json_extract(definition,'$.competition') IS NULL AND json_extract(definition,'$.players')=1)
          ORDER BY template_key IS NOT NULL, CASE WHEN template_key IS NULL THEN -id ELSE id END",
     )?;
     let rows = statement.query_map([], |row| {
         Ok((row.get(0)?, row.get::<_, String>(1)?, row.get(2)?))
     })?;
     rows.map(|row| {
-        let (id, json, template_key) = row?;
+        let (id, json, template_key): (_, _, Option<String>) = row?;
+        let definition: LevelDraft = serde_json::from_str(&json)?;
+        let definition = if template_key.is_some() && definition.is_survival() {
+            definition.canonical()
+        } else {
+            definition
+        };
         Ok(SavedLevel {
             id,
             template_key,
-            definition: serde_json::from_str(&json)?,
+            definition,
         })
     })
     .collect()
@@ -158,10 +222,16 @@ pub(super) fn get_level(db: &Connection, id: i64) -> Result<SavedLevel> {
         )
         .optional()?
         .ok_or_else(|| Error::missing("Уровень не найден."))?;
+    let definition: LevelDraft = serde_json::from_str(&json)?;
+    let definition = if template_key.is_some() && definition.is_survival() {
+        definition.canonical()
+    } else {
+        definition
+    };
     Ok(SavedLevel {
         id,
         template_key,
-        definition: serde_json::from_str(&json)?,
+        definition,
     })
 }
 
@@ -170,6 +240,12 @@ pub(super) fn save_level(
     id: Option<i64>,
     definition: LevelDraft,
 ) -> Result<SavedLevel> {
+    if definition.competition.is_some() && !definition.is_survival() {
+        return Err(Error::invalid(
+            "Для новых карт доступен только режим «Выживание».",
+        ));
+    }
+    let definition = definition.canonical();
     definition.config().map_err(Error::invalid)?;
     let json = serde_json::to_string(&definition)?;
     let id = if let Some(id) = id {
@@ -237,6 +313,7 @@ struct Round {
     level_id: i64,
     writing_seconds: u32,
     title: String,
+    vision_size: u16,
 }
 
 #[derive(Serialize)]
@@ -274,6 +351,7 @@ fn load_rounds(db: &Connection, mut competition: Competition) -> Result<Competit
             level_id,
             writing_seconds,
             title: level.title,
+            vision_size: level.vision_size,
         });
     }
     Ok(competition)
@@ -374,10 +452,13 @@ fn write_competition(db: &Connection, id: Option<i64>, data: CompetitionInput) -
         insert_competition(db, title, &data.description, data.players, status)?
     };
     for (ordinal, round) in data.rounds.iter().enumerate() {
-        let level = get_level(db, round.level_id)?.definition;
-        if level.competition.is_none() {
+        let level = get_level(db, round.level_id)?
+            .definition
+            .canonical()
+            .compatible_starter();
+        if !level.is_survival() {
             return Err(Error::invalid(format!(
-                "Раунд {}: учебная карта не подходит для соревнования.",
+                "Раунд {}: для нового соревнования выбери карту режима «Выживание».",
                 ordinal + 1
             )));
         }

@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { Archive, Copy, Download, Search, Trash2 } from "lucide-react";
 import { adminRequest, type Competition } from "./model";
-import { playerStatus, type ResultRow, type Snapshot } from "../live/model";
+import { playerStatus, canonicalResult, resultStatus, type ResultRow, type Snapshot } from "../live/model";
 
 type Summary = { id: number; title: string; status: "finished" | "archived"; created_ms: number | null; finished_ms: number | null; round_count: number };
 type Program = { id: number; name: string; status: string; has_error: boolean; has_source: boolean };
@@ -66,6 +66,7 @@ export function History({ onChange }: { onChange: () => void }) {
       (!status || entry.status === status) && (!date || (time !== null && localDate(time) === date));
   });
   const current = detail?.rounds[round];
+  const canonical = current?.results.some(canonicalResult) ?? false;
   return <section>
     <div className="section-lead"><div><h1>{detail?.title ?? "История соревнований"}</h1>
       <p>{detail?.description ?? "Итоги, раунды и зафиксированные решения."}</p></div>
@@ -103,7 +104,7 @@ export function History({ onChange }: { onChange: () => void }) {
         })}>Открыть результаты</button><button disabled={busy} onClick={() => remove(entry)}><Trash2 size={15}/> Удалить</button></div></div>)}
     </div> : <>
       <div className="panel live-results"><h2>Общий зачёт</h2>
-        <p>В соревновательных режимах баллы зависят от числа допущенных участников и места. При ничьей баллы разделённых мест усредняются. Раунд без результата даёт 0 баллов.</p>
+        <p>В зачёте указаны баллы, начисленные по правилам каждого проведённого раунда.</p>
         {detail.totals.length ? <ol className="overall">{detail.totals.map((person,index) =>
           <li key={index}><strong>{person.place}. {person.name}</strong><span>{person.points} б.</span></li>)}</ol> : <p>Результатов пока нет.</p>}
       </div>
@@ -115,8 +116,8 @@ export function History({ onChange }: { onChange: () => void }) {
           {detail.rounds.map((item,index) => <option key={item.ordinal} value={index}>{item.ordinal + 1}. {item.title}</option>)}
         </select></label>
         {!current.results.length && <p>{current.attempted ? "Раунд без начисленных результатов." : "Раунд не проводился."}</p>}
-        {current.results.length > 0 && <div className="results-table"><table><thead><tr><th>Место</th><th>Участник</th><th>Очки</th><th>Еда</th><th>Длина</th><th>Шаги</th><th>Причина завершения</th><th>Алгоритм</th></tr></thead>
-          <tbody>{current.results.map(row => <tr key={row.contestant_id}><td>{row.place ?? "—"}</td><td>{row.name}</td><td>{row.score}</td><td>{row.food}</td><td>{row.length}</td><td>{row.steps}</td><td>{row.reason}</td><td>{row.algorithm_error ? "Ошибка или отсутствует" : "Исполнен"}</td></tr>)}</tbody></table></div>}
+        {current.results.length > 0 && <div className="results-table"><table><thead><tr><th>Место</th><th>Участник</th>{!canonical && <th>Очки</th>}{canonical && <th>Турнирные баллы</th>}{canonical && <th>Статус</th>}<th>Еда</th><th>Длина</th><th>{canonical ? "Прожитые тики" : "Шаги"}</th><th>Причина завершения</th><th>Алгоритм</th></tr></thead>
+          <tbody>{current.results.map(row => <tr key={row.contestant_id}><td>{row.place ?? "—"}</td><td>{row.name}</td>{!canonical && <td>{row.score}</td>}{canonical && <td>{row.tournament_points ?? 0}</td>}{canonical && <td>{resultStatus(row)}</td>}<td>{row.food}</td><td>{row.length}</td><td>{row.steps}</td><td>{row.reason}</td><td>{row.algorithm_error ? "Ошибка или отсутствует" : "Исполнен"}</td></tr>)}</tbody></table></div>}
         {current.programs.map(person => <div className="resource-row" key={person.id}><div><strong>{person.name}</strong>
           <small>{person.has_error ? "Ошибка алгоритма" : playerStatus[person.status] ?? person.status}</small></div>
           {person.has_source && <button disabled={busy} onClick={() => void act(async () => {

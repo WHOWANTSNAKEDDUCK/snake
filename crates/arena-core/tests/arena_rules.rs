@@ -756,12 +756,14 @@ fn event_queue_keeps_only_the_latest_256_events() {
     let mut direction = Direction::Right;
     for _ in 0..300 {
         let head = arena.snakes()[0].head();
-        if head.x == 199 {
-            direction = Direction::Left;
-        }
-        if head.x == 0 {
-            direction = Direction::Right;
-        }
+        // Circle the track with legal quarter-turns, rather than reversing on the spot.
+        direction = match (direction, head.x, head.y) {
+            (Direction::Right, 199, _) => Direction::Down,
+            (Direction::Down, _, 2) => Direction::Left,
+            (Direction::Left, 0, _) => Direction::Up,
+            (Direction::Up, _, 1) => Direction::Right,
+            _ => direction,
+        };
         arena
             .step(&[BotAction {
                 snake_id: SnakeId(1),

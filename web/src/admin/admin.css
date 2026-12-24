@@ -106,3 +106,12 @@
   .resource-head { display: none; }
   .competition-row, .preview-page .workspace { grid-template-columns: minmax(0, 1fr); }
 }
+
+.map-size { background: #edf5ef; border: 1px solid #c8dccc; border-radius: 8px; padding: 12px; display: grid; gap: 9px; }
+.map-size h3 { margin: 0; font-size: 15px; }
+.map-size-presets { display: flex; flex-wrap: wrap; gap: 7px; }
+.map-size-presets button { min-width: 62px; }
+.map-size-presets button[aria-pressed=true] { border-color: #347955; background: #d3ebd8; color: #155632; font-weight: 700; }
+.map-size small { color: #496051; line-height: 1.4; }
+.map-size .size-starts { justify-self: start; font-size: 13px; }
+.map-size .size-note { margin: 0; }

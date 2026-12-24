@@ -6,7 +6,10 @@ mod runtime;
 
 use std::{fmt, sync::Arc};
 
-pub use runtime::{ExecutionState, Interpreter, TickReport, step_arena};
+pub use runtime::{
+    DebugCondition, DebugDecision, DebugFrame, DebugValue, ExecutionState, Interpreter, TickReport,
+    step_arena, step_arena_with_debug_frame, step_arena_with_debug_frames, step_arena_with_vision,
+};
 
 /// Позиция в исходнике. Строки и столбцы начинаются с 1, столбцы считаются в символах.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -18,6 +21,7 @@ pub struct Location {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ErrorKind {
     Syntax,
+    Runtime,
     ForbiddenConstruct,
     Limit,
     ProgramEnded,
@@ -92,7 +96,7 @@ impl Features {
 pub struct Limits {
     pub source_bytes: usize,
     pub instructions: usize,
-    /// Предельная глубина блоков. Реализация поддерживает не более 64 даже при большем лимите.
+    /// Предельная глубина блоков. Реализация поддерживает не более 32 даже при большем лимите.
     pub nesting: usize,
     pub repetitions: u32,
     pub operations_per_step: usize,
@@ -116,6 +120,7 @@ pub struct Program {
     code: Arc<[parser::Instruction]>,
     end: Location,
     budget: usize,
+    repetitions: u32,
 }
 
 impl Program {
@@ -129,7 +134,7 @@ impl Program {
         Self::prepare(source, features, limits).map(|_| ())
     }
 
-    /// Создаёт исполнителя с собственной позицией и счётчиками циклов.
+    /// Создаёт исполнителя с независимым отладочным состоянием. Переменные заново создаются в каждом тике.
     pub fn instantiate(&self) -> Interpreter {
         Interpreter::new(self.clone())
     }

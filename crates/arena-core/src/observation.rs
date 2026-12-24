@@ -90,7 +90,7 @@ impl BotObservation {
     /// Проверяет очевидную безопасность следующего шага по текущему снимку.
     /// Хвосты считаются занятыми, поэтому алгоритм получает консервативный ответ.
     pub fn is_safe(&self, direction: Direction) -> bool {
-        if self.own_snake.length > 1 && direction == self.own_snake.direction.opposite() {
+        if direction == self.own_snake.direction.opposite() {
             return false;
         }
         let Some(target) = self.own_snake.head.stepped(direction) else {

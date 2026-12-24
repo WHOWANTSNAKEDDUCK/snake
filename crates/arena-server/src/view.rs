@@ -20,6 +20,7 @@ pub struct SnakeView {
     pub id: u32,
     pub name: String,
     pub segments: Vec<CellPosition>,
+    pub length: usize,
     pub direction: String,
     pub score: u32,
     pub food_eaten: u32,
@@ -74,6 +75,7 @@ fn snapshot_view(snapshot: ArenaSnapshot) -> ArenaView {
             .map(|snake| SnakeView {
                 id: snake.id.0,
                 name: snake.name,
+                length: snake.length,
                 segments: snake.segments.into_iter().map(position).collect(),
                 direction: format!("{:?}", snake.direction).to_lowercase(),
                 score: snake.score,
@@ -128,11 +130,9 @@ fn death_message(reason: &arena_core::DeathReason) -> &'static str {
         DeathReason::Obstacle { .. } => "Змейка столкнулась с препятствием.",
         DeathReason::OwnBody { .. } => "Змейка столкнулась со своим телом.",
         DeathReason::SnakeBody { .. } => "Змейка столкнулась с соперником.",
-        DeathReason::HeadCollision { .. } => {
-            "Головы столкнулись. При равной максимальной длине выигрыша нет."
-        }
-        DeathReason::HeadSwap { .. } => "Змейки обменялись клетками голов и выбыли.",
-        DeathReason::Starvation => "Змейке не хватило энергии. Попробуй чаще искать еду.",
+        DeathReason::HeadCollision { .. } => "Головы змеек столкнулись.",
+        DeathReason::HeadSwap { .. } => "Змейки встретились головами.",
+        DeathReason::Starvation => "Змейке не хватило энергии.",
         DeathReason::BotFailure => "Алгоритм не выдал допустимый ход.",
     }
 }

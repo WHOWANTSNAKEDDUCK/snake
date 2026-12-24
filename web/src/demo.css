@@ -1,0 +1,42 @@
+.demo-page { padding-top: 5px; }
+.demo-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.demo-heading h1 { margin: 2px 0 4px; font-size: clamp(24px, 2vw, 29px); }
+.demo-heading .breadcrumb { font-size: 11px; }
+.demo-heading p { color: var(--muted); font-size: 13px; margin: 0; }
+.demo-config { display: flex; align-items: end; gap: 7px; padding: 8px; flex-wrap: wrap; }
+.demo-config label { display: grid; flex: 0 1 77px; gap: 3px; min-width: 62px; font-size: 12px; font-weight: 650; color: var(--muted); }
+.demo-config input { width: 100%; min-width: 0; border: 1px solid var(--border); border-radius: 6px; height: 33px; padding: 4px 7px; background: white; color: #1d2c25; }
+.demo-config-hint { flex: 1 1 170px; font-size: 12px; color: var(--muted); align-self: center; }
+.demo-primary { background: var(--green); color: white; border-color: var(--green); min-height: 34px; }
+.demo-primary:hover:enabled { color: white; background: #115236; }
+.demo-snakes { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; margin: 6px 0; }
+.demo-snakes button { flex: 1 1 auto; min-width: 105px; padding: 4px 7px; min-height: 34px; font-size: 12px; border-left: 3px solid var(--snake-color); }
+.demo-snakes button[aria-pressed=true] { border-color: var(--snake-color); background: #e6f4eb; color: #174e34; box-shadow: inset 0 0 0 1px var(--snake-color); }
+.demo-snakes button i, .demo-color { display: inline-block; flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--snake-color); }
+.demo-snakes small { font-size: 11px; color: var(--muted); font-weight: 500; white-space: nowrap; }
+.demo-unsaved { color: #965b12; font-weight: 650; }
+.demo-alert { background: #fcecef; color: #962e38; border-radius: 6px; padding: 7px 10px; margin: 5px 0; font-size: 13px; overflow-wrap: anywhere; }
+.demo-alert button { margin-left: 7px; min-height: 30px; }
+.demo-loading { margin-top: 10px; padding: 12px; }
+.demo-workspace.workspace.workspace-debug { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 12px; }
+.demo-workspace .editor-panel .panel-heading { min-height: 41px; }
+.demo-workspace .editor-panel .panel-heading small { font-size: 12px; color: var(--muted); }
+.demo-workspace .editor-toolbar { justify-content: space-between; }
+.demo-workspace .save-status { font-size: 12px; }
+.demo-result { border: 1px solid #cfe0d1; background: #ecf5ed; border-radius: 6px; padding: 6px 8px; margin-bottom: 5px; font-size: 13px; }
+.demo-result details { max-height: 110px; overflow: auto; }
+.demo-result ul { padding-left: 22px; margin: 4px 0; }
+@media(max-width: 690px) {
+  .demo-heading { flex-wrap: wrap; gap: 3px; margin-bottom: 5px; }
+  .demo-heading p { font-size: 12px; }
+  .demo-workspace.workspace.workspace-debug { grid-template-columns: minmax(0,1fr); }
+  .demo-config { gap: 5px; padding: 7px; }
+  .demo-config label { flex: 1 1 30%; }
+  .demo-config input { min-height: 38px; }
+  .demo-config-hint { flex-basis: 100%; }
+  .demo-config .demo-primary { flex: 1 1 100%; min-height: 40px; }
+  .demo-snakes button { flex: 1 1 45%; min-width: 0; min-height: 40px; }
+  .demo-snakes button strong { font-size: 11px; }
+  .demo-snakes button small { font-size: 11px; }
+  .demo-workspace .editor-toolbar { gap: 4px; }
+}

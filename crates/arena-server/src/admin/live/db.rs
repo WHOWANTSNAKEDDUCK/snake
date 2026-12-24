@@ -4,7 +4,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
 use serde::{Deserialize, Serialize};
-use snake_dsl::{Limits, Program};
+use snake_dsl::{Features, Limits, Program};
 use uuid::Uuid;
 
 use super::{Error, LevelDraft, Result};
@@ -69,6 +69,27 @@ pub fn level(db: &Connection, event: &Event) -> Result<(LevelDraft, i64)> {
         params![event.id,event.ordinal], |row| Ok((row.get(0)?,row.get(1)?)),
     ).optional()?.ok_or_else(|| Error::conflict("Задание ещё не открыто."))?;
     Ok((serde_json::from_str(&definition)?, seconds))
+}
+
+/// Один исходник обязан подходить всем зафиксированным картам. Набор команд
+/// в редакторе, проверке, пробном запуске и самом матче всегда одинаковый.
+pub fn common_features(db: &Connection, competition: i64) -> Result<Features> {
+    let mut statement = db.prepare("SELECT level_snapshot FROM rounds WHERE competition_id=?1")?;
+    let mut rows = statement.query([competition])?;
+    let mut shared = Features {
+        energy: true,
+        ..Features::ADVANCED
+    };
+    while let Some(row) = rows.next()? {
+        let map: LevelDraft = serde_json::from_str(&row.get::<_, String>(0)?)?;
+        let features = map.features();
+        shared.conditions &= features.conditions;
+        shared.loops &= features.loops;
+        shared.logic &= features.logic;
+        shared.advanced &= features.advanced;
+        shared.energy &= features.energy;
+    }
+    Ok(shared)
 }
 
 pub fn member(db: &Connection, competition: i64, token: Option<Uuid>) -> Result<Option<i64>> {
@@ -171,6 +192,9 @@ fn arm(tx: &Transaction<'_>, e: &Event, ordinal: i64) -> Result<()> {
         ));
     }
     validate_round(tx, e.id, ordinal, e.players)?;
+    if ordinal > 0 {
+        seed_round_drafts(tx, e.id, ordinal)?;
+    }
     let seconds: i64 = tx.query_row(
         "SELECT writing_seconds FROM rounds WHERE competition_id=?1 AND ordinal=?2",
         params![e.id, ordinal],
@@ -187,13 +211,12 @@ fn validate_round(db: &Connection, id: i64, ordinal: i64, players: i64) -> Resul
         params![id, ordinal],
         |r| r.get(0),
     )?;
-    let level: LevelDraft = serde_json::from_str(&source)?;
-    if !(2..=30).contains(&players)
-        || level.competition.is_none()
-        || level.players < players as usize
-    {
+    let level = serde_json::from_str::<LevelDraft>(&source)?
+        .canonical()
+        .compatible_starter();
+    if !(2..=30).contains(&players) || !level.is_survival() || level.players < players as usize {
         return Err(Error::conflict(&format!(
-            "Раунд {}: выбери соревновательную карту для указанного числа участников.",
+            "Раунд {}: выбери карту режима «Выживание» для указанного числа участников.",
             ordinal + 1
         )));
     }
@@ -316,12 +339,52 @@ pub fn control(db: &mut Connection, id: i64, command: Command) -> Result<()> {
     Ok(())
 }
 
+pub fn seed_round_drafts(tx: &Transaction<'_>, id: i64, ordinal: i64) -> Result<()> {
+    // Только принятая версия переходит в новый раунд. Рабочий черновик предыдущего
+    // раунда и его ошибочный код никогда не становятся принятым автоматически.
+    // Для старой БД без записи submitted_programs используем последнюю допустимую
+    // историческую версию, если она совместима с текущим DSL.
+    let mut statement=tx.prepare("SELECT f.contestant_id,f.revision,f.source,COALESCE(d.saved_ms,0)
+        FROM frozen_programs f JOIN contestants c ON c.id=f.contestant_id
+        LEFT JOIN drafts d ON d.competition_id=f.competition_id AND d.ordinal=f.ordinal AND d.contestant_id=f.contestant_id
+        WHERE f.competition_id=?1 AND f.ordinal<?2 AND f.status='eligible' AND f.source IS NOT NULL AND c.excluded=0
+        AND f.ordinal=(SELECT MAX(prior.ordinal) FROM frozen_programs prior WHERE prior.competition_id=f.competition_id
+            AND prior.contestant_id=f.contestant_id AND prior.ordinal<?2 AND prior.status='eligible' AND prior.source IS NOT NULL)
+        AND NOT EXISTS(SELECT 1 FROM submitted_programs s WHERE s.competition_id=f.competition_id AND s.contestant_id=f.contestant_id)")?;
+    let previous = statement
+        .query_map(params![id, ordinal], |row| {
+            Ok((
+                row.get::<_, i64>(0)?,
+                row.get::<_, i64>(1)?,
+                row.get::<_, String>(2)?,
+                row.get::<_, i64>(3)?,
+            ))
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let features = common_features(tx, id)?;
+    for (who, revision, source, saved_ms) in previous {
+        if Program::check(&source, features, Limits::default()).is_ok() {
+            tx.execute("INSERT INTO submitted_programs(competition_id,contestant_id,revision,source,saved_ms)
+                VALUES(?1,?2,?3,?4,?5) ON CONFLICT(competition_id,contestant_id) DO NOTHING",
+                params![id,who,revision,source,saved_ms])?;
+        }
+    }
+    tx.execute("INSERT INTO drafts(competition_id,ordinal,contestant_id,revision,source,saved_ms,ready,check_error)
+        SELECT s.competition_id,?2,s.contestant_id,s.revision,s.source,s.saved_ms,1,NULL
+        FROM submitted_programs s JOIN contestants c ON c.id=s.contestant_id
+        WHERE s.competition_id=?1 AND c.excluded=0
+        ON CONFLICT(competition_id,ordinal,contestant_id) DO NOTHING", params![id,ordinal])?;
+    Ok(())
+}
+
 // В той же транзакции закрывает приём решений и копирует последние версии исходников.
 pub fn freeze(tx: &Transaction<'_>, e: &Event) -> Result<()> {
     if tx.execute("UPDATE live_events SET phase='frozen',deadline_ms=NULL,paused_ms=NULL WHERE competition_id=?1 AND phase='writing'",[e.id])?==1 {
         tx.execute("INSERT INTO frozen_programs(competition_id,ordinal,contestant_id,revision,source,status)
-            SELECT c.competition_id,?2,c.id,d.revision,d.source,CASE WHEN d.source IS NULL THEN 'missing' ELSE 'pending' END
-            FROM contestants c LEFT JOIN drafts d ON d.competition_id=c.competition_id AND d.ordinal=?2 AND d.contestant_id=c.id
+            SELECT c.competition_id,?2,c.id,COALESCE(d.revision,bad.revision),COALESCE(d.source,bad.source),
+                CASE WHEN d.source IS NOT NULL THEN 'pending' WHEN bad.source IS NOT NULL THEN 'invalid' ELSE 'missing' END
+            FROM contestants c LEFT JOIN submitted_programs d ON d.competition_id=c.competition_id AND d.contestant_id=c.id
+            LEFT JOIN drafts bad ON bad.competition_id=c.competition_id AND bad.ordinal=?2 AND bad.contestant_id=c.id AND bad.check_error IS NOT NULL
             WHERE c.competition_id=?1 AND c.excluded=0",params![e.id,e.ordinal])?;
     }
     Ok(())
@@ -351,6 +414,23 @@ pub fn draft(db: &Connection, id: i64, ordinal: i64, contestant: i64) -> Result<
         .optional()?.unwrap_or(Draft{revision:0,source:None,saved_ms:None,ready:false,error:None}))
 }
 
+/// После закрытия показываем именно тот исходник, который играет (у владельца или преподавателя).
+pub fn displayed_draft(db: &Connection, e: &Event, who: i64) -> Result<Draft> {
+    if !matches!(e.phase.as_str(), "writing" | "lobby" | "draft") {
+        let frozen = db.query_row("SELECT COALESCE(f.revision,0),f.source,COALESCE(s.saved_ms,d.saved_ms),f.status,f.error
+            FROM frozen_programs f LEFT JOIN submitted_programs s ON s.competition_id=f.competition_id AND s.contestant_id=f.contestant_id
+            LEFT JOIN drafts d ON d.competition_id=f.competition_id AND d.ordinal=f.ordinal AND d.contestant_id=f.contestant_id
+            WHERE f.competition_id=?1 AND f.ordinal=?2 AND f.contestant_id=?3", params![e.id,e.ordinal,who], |r|{
+                let status: String = r.get(3)?;
+                Ok(Draft { revision:r.get(0)?,source:r.get(1)?,saved_ms:r.get(2)?,ready:status=="pending" || status=="eligible",error:r.get(4)? })
+            }).optional()?;
+        if let Some(value) = frozen {
+            return Ok(value);
+        }
+    }
+    draft(db, e.id, e.ordinal, who)
+}
+
 // Принимает только актуальную редакцию от участника текущего раунда до истечения срока.
 pub fn save(db: &mut Connection, id: i64, token: Option<Uuid>, data: Save) -> Result<Draft> {
     if data.source.len() > Limits::default().source_bytes {
@@ -374,12 +454,7 @@ pub fn save(db: &mut Connection, id: i64, token: Option<Uuid>, data: Save) -> Re
         ));
     }
     let diagnostic = if data.submit {
-        Program::check(
-            &data.source,
-            level(&tx, &e)?.0.features(),
-            Limits::default(),
-        )
-        .err()
+        Program::check(&data.source, common_features(&tx, id)?, Limits::default()).err()
     } else {
         None
     };
@@ -396,6 +471,14 @@ pub fn save(db: &mut Connection, id: i64, token: Option<Uuid>, data: Save) -> Re
     tx.execute("INSERT INTO drafts VALUES(?1,?2,?3,?4,?5,?6,?7,?8)
         ON CONFLICT(competition_id,ordinal,contestant_id) DO UPDATE SET revision=excluded.revision,source=excluded.source,saved_ms=excluded.saved_ms,ready=excluded.ready,check_error=excluded.check_error",
         params![id,e.ordinal,who,revision,data.source,time,ready,error])?;
+    if ready {
+        tx.execute(
+            "INSERT INTO submitted_programs(competition_id,contestant_id,revision,source,saved_ms)
+            VALUES(?1,?2,?3,?4,?5) ON CONFLICT(competition_id,contestant_id) DO UPDATE SET
+            revision=excluded.revision,source=excluded.source,saved_ms=excluded.saved_ms",
+            params![id, who, revision, data.source, time],
+        )?;
+    }
     tx.commit()?;
     // Даже неудачная сдача сохраняет актуальный черновик, не помечая его готовым.
     Ok(Draft {

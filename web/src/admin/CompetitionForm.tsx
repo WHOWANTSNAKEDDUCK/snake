@@ -2,14 +2,14 @@
 
 import { useState } from "react";
 import { ArrowDown, ArrowUp, Plus, Save, Trash2 } from "lucide-react";
-import { adminRequest, difficulties, MAX_PLAYERS, type Competition, type CompetitionDraft, type Round, type SavedLevel } from "./model";
+import { adminRequest, difficulties, MAX_PLAYERS, isCompetitionMap, type Competition, type CompetitionDraft, type Round, type SavedLevel } from "./model";
 
 export function CompetitionForm({ levels: allLevels, original, levelId, saved, cancel }: {
   levels: SavedLevel[]; original?: Competition; levelId?: number; saved: (value: Competition) => void; cancel: () => void;
 }) {
-  const levels = allLevels.filter(level => level.competition && level.players >= 2 && level.players <= MAX_PLAYERS && level.starts.length === level.players);
+  const levels = allLevels.filter(isCompetitionMap);
   const firstLevel = levels.find(level => level.id === levelId)
-    ?? levels.find(level => level.template_key === "contest-demo-food") ?? levels[0];
+    ?? levels.find(level => level.template_key?.startsWith("contest-survival")) ?? levels[0];
   const roundFor = (level: SavedLevel): Round => ({ level_id: level.id, writing_seconds: level.writing_seconds });
   const [draft, setDraft] = useState<CompetitionDraft>(() => original
     ? { title: original.title, description: original.description, players: original.players, ready: original.status === "ready", rounds: original.rounds }
@@ -19,6 +19,10 @@ export function CompetitionForm({ levels: allLevels, original, levelId, saved, c
   const capacity = (rounds: Round[]) => Math.min(MAX_PLAYERS, ...rounds.map(round =>
     levels.find(level => level.id === round.level_id)?.players ?? 0));
   const maximum = capacity(draft.rounds);
+  const selectedLevels = draft.rounds.map(round => levels.find(level => level.id === round.level_id));
+  const commonBlocks = ([["conditions", "условия"], ["loops", "циклы"], ["logic", "логика"]] as const)
+    .filter(([feature]) => selectedLevels.length > 0 && selectedLevels.every(level => level?.[feature]))
+    .map(([, label]) => label);
   const templates = levels.filter(level => level.template_key);
   const customLevels = levels.filter(level => !level.template_key);
   const fits = Number.isInteger(draft.players) && draft.players >= 2 && draft.players <= maximum;
@@ -62,6 +66,7 @@ export function CompetitionForm({ levels: allLevels, original, levelId, saved, c
       <section className="panel">
         <div className="panel-heading"><h2>Настройки соревнования</h2></div>
         <div className="admin-fields">
+          <p>Выживание: живые всегда выше погибших. Среди живых решает длина, среди погибших — прожитые тики, затем длина.</p>
           <label>Название соревнования<input required maxLength={80} placeholder="Например, Кубок 7-го класса" value={draft.title} onChange={event => change({ title: event.target.value })} /></label>
           <label>Лимит участников<input type="number" required min={2} max={MAX_PLAYERS} value={Number.isNaN(draft.players) ? "" : draft.players}
             onChange={event => change({ players: event.target.valueAsNumber })} /><small>Вместимость выбранных карт: до {maximum} участников. {draft.players > maximum && "Уменьши число участников или замени карту."}</small></label>
@@ -75,10 +80,11 @@ export function CompetitionForm({ levels: allLevels, original, levelId, saved, c
       <section className="panel">
         <div className="panel-heading"><h2>Раунды</h2><span className="file-name">{draft.rounds.length} / 20</span></div>
         <div className="admin-fields">
+          <p className="admin-note">Перед каждым раундом даётся время на подготовку. Участники могут изменить и пересдать алгоритм или оставить последнюю принятую версию. Для всех карт доступны только общие конструкции языка{selectedLevels.length ? ": " + (commonBlocks.join(", ") || "без условий, циклов и логических связок") : ""}.</p>
           {draft.rounds.length === 0 && <p className="empty-text">Добавь раунд и выбери для него уровень.</p>}
           {draft.rounds.map((round, index) => <div className="round-row" key={index}>
             <label>Уровень раунда {index + 1}<select value={round.level_id} onChange={event => selectLevel(index, Number(event.target.value))}>
-              {!levels.some(level => level.id === round.level_id) && <option value={round.level_id} disabled>Старая учебная карта — замени её</option>}
+              {!levels.some(level => level.id === round.level_id) && <option value={round.level_id} disabled>Карта с архивными правилами — замени её</option>}
               {templates.length > 0 && <optgroup label="Готовые соревновательные карты">
                 {templates.map(level => <option key={level.id} value={level.id}>{level.title} · {difficulties[level.difficulty]}</option>)}
               </optgroup>}
@@ -86,7 +92,7 @@ export function CompetitionForm({ levels: allLevels, original, levelId, saved, c
                 {customLevels.map(level => <option key={level.id} value={level.id}>{level.title} · до {level.players} чел.</option>)}
               </optgroup>}
             </select></label>
-            <label>Время, с<input type="number" required min={10} max={7200} value={Number.isNaN(round.writing_seconds) ? "" : round.writing_seconds}
+            <label>На подготовку, с<input type="number" required min={10} max={7200} value={Number.isNaN(round.writing_seconds) ? "" : round.writing_seconds}
               onChange={event => changeRound(index, { writing_seconds: event.target.valueAsNumber })} /></label>
             <div className="action-row">
               <button type="button" aria-label="Поднять раунд" disabled={index === 0} onClick={() => move(index, -1)}><ArrowUp size={15} /></button>
@@ -95,7 +101,7 @@ export function CompetitionForm({ levels: allLevels, original, levelId, saved, c
             </div>
           </div>)}
           <button type="button" className="add-round" disabled={!firstLevel || draft.rounds.length >= 20} onClick={() => {
-            const level = levels.find(item => item.template_key === "contest-demo-food" && item.players >= draft.players)
+            const level = levels.find(item => item.template_key?.startsWith("contest-survival") && item.players >= draft.players)
               ?? levels.find(item => item.players >= draft.players) ?? firstLevel;
             if (level) change({ rounds: [...draft.rounds, roundFor(level)] });
           }}><Plus size={16} /> Добавить раунд</button>

@@ -6,16 +6,23 @@ import { requestJson, RequestError, type Board, type LevelDetail, type Point, ty
 export type Phase = "draft" | "lobby" | "writing" | "frozen" | "countdown" | "match" | "results" | "finished";
 export type Draft = { revision: number; source: string | null; saved_ms: number | null; ready: boolean; error: string | null };
 export type Player = { id: number; name: string; connected: boolean; ready: boolean; status: string; saved_ms: number | null };
-export type ResultRow = { contestant_id: number; name: string; place: number | null; score: number; length: number; food: number; steps: number; reason: string; algorithm_error: boolean; winner: boolean; tournament_points?: number | null; details?: { mode: string; initial_length: number; max_length: number; deaths: number; respawns: number; occupied_cells: number | null } | null };
+export type ResultRow = { contestant_id: number; name: string; place: number | null; score: number; length: number; food: number; steps: number; reason: string; algorithm_error: boolean; winner: boolean; tournament_points?: number | null; details?: { mode: string; rules_version?: number; alive?: boolean; initial_length: number; max_length: number; deaths: number; respawns: number; occupied_cells: number | null } | null };
+export function resultStatus(row: ResultRow) {
+  if (row.algorithm_error || row.place === null) return "Не допущен";
+  if (row.details?.alive === true) return "Жив";
+  if (row.details?.alive === false) return "Погиб";
+  return "—";
+}
+export function canonicalResult(row: ResultRow) { return (row.details?.rules_version ?? 0) >= 2; }
 export type Snapshot = {
   event: { id: number; code: string; title: string; description: string; players: number; phase: Phase; ordinal: number; round_count: number;
     deadline_ms: number | null; paused_ms: number | null; interrupted: boolean };
-  round: { title: string; description: string; seconds: number; hz: number; mode?: string; max_steps?: number; goal: Point | null } | null;
+  round: { title: string; description: string; seconds: number; vision_size: number; hz: number; mode?: string; max_steps?: number; goal: Point | null } | null;
   participants: Player[]; ready: number; me: number | null; draft: Draft | null; own_error: string | null;
   arena: Board | null; results: ResultRow[]; totals: { name: string; points: number; place: number }[]; server_ms: number; join_origin?: string | null;
 };
 export const phaseLabel: Record<Phase, string> = {
-  draft: "Черновик", lobby: "Ожидание участников", writing: "Написание алгоритмов",
+  draft: "Черновик", lobby: "Ожидание участников", writing: "Подготовка алгоритмов к раунду",
   frozen: "Проверка решений", countdown: "До старта матча", match: "Матч",
   results: "Результаты раунда", finished: "Соревнование завершено",
 };
@@ -35,10 +42,11 @@ export function practiceClient(id: string, ordinal: number): TrainingClient {
   return {
     check: (_level, source) => requestJson(root + "/check", "POST", { ordinal, source }, false, true),
     create: (_level, source) => requestJson<Session>(root + "/sessions", "POST", { ordinal, source }, false, true),
-    current: id => requestJson(sessions + id),
-    step: id => requestJson(sessions + id + "/step", "POST"),
-    restart: (id, source) => requestJson(sessions + id + "/restart", "POST", { source }),
-    finish: id => requestJson(sessions + id, "DELETE"),
+    current: (id, signal) => requestJson<Session>(sessions + id, "GET", undefined, false, true, signal),
+    step: (id, signal) => requestJson<Session>(sessions + id + "/step", "POST", undefined, false, true, signal),
+    codeStep: (id, signal) => requestJson<Session>(sessions + id + "/code-step", "POST", undefined, false, true, signal),
+    restart: (id, source) => requestJson<Session>(sessions + id + "/restart", "POST", { source }, false, true),
+    finish: id => requestJson<void>(sessions + id, "DELETE", undefined, false, true),
   };
 }
 // Получает начальное состояние по HTTP и дальнейшие обновления по WebSocket с переподключением.

@@ -3,7 +3,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from "react";
 import { Eraser, Flag, Redo2, Undo2, WandSparkles } from "lucide-react";
 import type { Point } from "../api";
-import { body, headingLabels, headingVectors, inside, key, placeStarts, type Draft, type Heading } from "./model";
+import { body, headingLabels, headingVectors, inside, key, placeStarts, resizeMap, type Draft, type Heading } from "./model";
 
 type Tool = "wall" | "food" | "start" | "goal" | "erase";
 type Grid = Pick<Draft, "width" | "height" | "obstacles" | "food" | "starts" | "objective">;
@@ -24,7 +24,7 @@ export function MapEditor({ draft, change }: { draft: Draft; change: (data: Part
   const [future, setFuture] = useState<Grid[]>([]);
   const [message, setMessage] = useState("");
   useEffect(() => {
-    if ((tool === "goal" && draft.competition) || (tool === "food" && draft.competition?.mode === "territory")) setTool("wall");
+    if ((tool === "goal" && draft.competition)) setTool("wall");
   }, [draft.competition, tool]);
   useEffect(() => {
     if (slot >= draft.starts.length) setSlot(-1);
@@ -42,13 +42,37 @@ export function MapEditor({ draft, change }: { draft: Draft; change: (data: Part
     if (!next) return;
     setFuture(future.slice(0, -1)); setPast([...past, grid(draft)]); change(next); setMessage("");
   }
+  const currentSize = resizeMap(draft, draft.width, draft.height);
+  function resize(width: number, height: number) {
+    if (width === draft.width && height === draft.height) return true;
+    const outcome = resizeMap(draft, width, height);
+    if (outcome.issue) { setMessage(outcome.issue); return false; }
+    commit({ width, height });
+    setCursor(null);
+    return true;
+  }
+  function autoStarts() {
+    const starts = placeStarts(draft);
+    if (!starts.length) setMessage("Не удалось расставить старты. Освободи клетки или увеличь карту.");
+    else { setSlot(-1); commit({ starts }); }
+  }
+  function dimension(field: "width" | "height", label: string) {
+    return <label>{label}<input key={draft[field]} type="number" min={4} max={40} step={1} defaultValue={draft[field]}
+      onKeyDown={event => {
+        if (event.key === "Enter") event.currentTarget.blur();
+      }} onBlur={event => {
+        const value = event.currentTarget.valueAsNumber;
+        const valid = resize(field === "width" ? value : draft.width, field === "height" ? value : draft.height);
+        if (!valid) event.currentTarget.value = String(draft[field]);
+      }} /></label>;
+  }
   function point(event: PointerEvent<HTMLCanvasElement>): Point {
     const bounds = event.currentTarget.getBoundingClientRect();
     return { x: Math.floor((event.clientX - bounds.left) * draft.width / bounds.width),
       y: Math.floor((event.clientY - bounds.top) * draft.height / bounds.height) };
   }
   function paint(current: Draft, cell: Point): Draft {
-    if ((tool === "goal" && current.competition) || (tool === "food" && current.competition?.mode === "territory")) return current;
+    if ((tool === "goal" && current.competition)) return current;
     const same = (other: Point) => key(other) === key(cell);
     if (tool === "start") {
       const index = current.starts[slot] ? slot : current.starts.findIndex(start => same(start.cell));
@@ -163,7 +187,21 @@ export function MapEditor({ draft, change }: { draft: Draft; change: (data: Part
   return <section className="panel map-panel">
     <div className="panel-heading"><h2>Игровое поле</h2><span className="file-name">{draft.width} × {draft.height} · стартов: {draft.starts.length}/{draft.players}</span></div>
     <div className="map-inner">
-      <div className="map-tools" aria-label="Инструменты карты">{tools.filter(item => !(draft.competition && item.id === "goal") && !(draft.competition?.mode === "territory" && item.id === "food")).map(item =>
+      <section className="map-size" aria-label="Размер карты">
+        <h3>Размер карты</h3>
+        <div className="map-size-presets">
+          {[20, 30, 40].map(n => <button type="button" key={n}
+            aria-pressed={draft.width === n && draft.height === n} onClick={() => resize(n, n)}>{n}×{n}</button>)}
+        </div>
+        <div className="map-options">
+          {dimension("width", "Ширина")}{dimension("height", "Высота")}
+        </div>
+        <small>Размер в клетках, от 4 до 40. Можно задать до рисования или изменить позже. Ручная разметка не удаляется автоматически.</small>
+        <button type="button" className="size-starts" onClick={autoStarts}><WandSparkles size={16}/> Расставить старты</button>
+        {currentSize.startsOutside > 0 && <p className="admin-note size-note" role="status">Стартов за новой границей или без места для первого хода: {currentSize.startsOutside}. Расставь старты заново или отмени изменение размера.</p>}
+        {message && <p className="admin-note size-note" role="status">{message}</p>}
+      </section>
+      <div className="map-tools" aria-label="Инструменты карты">{tools.filter(item => !(draft.competition && item.id === "goal")).map(item =>
         <button type="button" key={item.id} aria-pressed={tool === item.id} onClick={() => setTool(item.id)}>
           {item.id === "goal" ? <Flag size={14} /> : item.id === "erase" ? <Eraser size={14} /> : <i className={"tool-dot " + item.id} />}{item.title}
         </button>)}</div>
@@ -183,31 +221,10 @@ export function MapEditor({ draft, change }: { draft: Draft; change: (data: Part
           onPointerDown={down} onPointerMove={move} onPointerUp={end} onPointerCancel={end} onLostPointerCapture={end}
           onPointerLeave={() => setCursor(null)} />
       </div>
-      <div className="map-options">
-        <label>Ширина <input key={draft.width} type="number" min={4} max={40} defaultValue={draft.width} onKeyDown={event => {
-          if (event.key === "Enter") event.currentTarget.blur();
-        }} onBlur={event => {
-          const width = event.target.valueAsNumber;
-          if (Number.isInteger(width) && width >= 4 && width <= 40 && width !== draft.width) commit({ width });
-          else event.target.value = String(draft.width);
-        }} /></label>
-        <label>Высота <input key={draft.height} type="number" min={4} max={40} defaultValue={draft.height} onKeyDown={event => {
-          if (event.key === "Enter") event.currentTarget.blur();
-        }} onBlur={event => {
-          const height = event.target.valueAsNumber;
-          if (Number.isInteger(height) && height >= 4 && height <= 40 && height !== draft.height) commit({ height });
-          else event.target.value = String(draft.height);
-        }} /></label>
-        <span className="map-cursor">{cursor ? `x ${cursor.x} · y ${cursor.y}` : ""}</span>
-      </div>
+      {cursor && <span className="map-cursor">x {cursor.x} · y {cursor.y}</span>}
       <div className="map-actions">
         <button type="button" onClick={undo} disabled={!past.length}><Undo2 size={16} /> Отменить</button>
         <button type="button" onClick={redo} disabled={!future.length}><Redo2 size={16} /> Повторить</button>
-        <button type="button" onClick={() => {
-          const starts = placeStarts(draft);
-          if (!starts.length) setMessage("Не удалось расставить старты. Освободи клетки или увеличь карту.");
-          else { setSlot(-1); commit({ starts }); }
-        }}><WandSparkles size={16} /> Расставить старты</button>
         <button type="button" onClick={mirror}>Отразить</button>
         <button type="button" onClick={() => {
           if (window.confirm("Очистить карту? Это действие можно отменить.")) {
@@ -216,7 +233,6 @@ export function MapEditor({ draft, change }: { draft: Draft; change: (data: Part
           }
         }}>Очистить</button>
       </div>
-      {message && <p className="admin-note" role="status">{message}</p>}
     </div>
   </section>;
 }

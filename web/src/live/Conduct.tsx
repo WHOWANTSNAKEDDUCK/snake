@@ -37,17 +37,17 @@ export function Conduct({ id, close }: { id: number; close: () => void }) {
       <div className="panel conduct-status">
         <div><small>Код подключения</small><code>{snapshot.event.code}</code></div>
         <div><small>Подключено</small><strong>{snapshot.participants.filter(person => person.connected).length} / {snapshot.event.players}</strong></div>
-        {phase !== "lobby" && <div><small>Сдали решение</small><strong>{snapshot.ready} / {snapshot.participants.length}</strong></div>}
+        {phase !== "lobby" && <div><small>Принято решений</small><strong>{snapshot.ready} / {snapshot.participants.length}</strong></div>}
         {(phase === "writing" || phase === "countdown") && <div><small>{snapshot.event.paused_ms === null ? "Осталось времени" : "Пауза"}</small><Clock snapshot={snapshot} received={received} /></div>}
       </div>
-      {snapshot.round && <div className="conduct-round"><h2><Flag size={17} /> {snapshot.round.title}</h2><p>{snapshot.round.description}</p></div>}
+      {snapshot.round && <div className="conduct-round"><h2><Flag size={17} /> {snapshot.round.title}</h2><p>{snapshot.round.description} · Обзор: {snapshot.round.vision_size ?? 11} × {snapshot.round.vision_size ?? 11}</p></div>}
       {phase === "lobby" && <div className="panel lobby-instructions">
-        <p>Поделись ссылкой или кодом с участниками.</p>
+        <p>Поделись ссылкой или кодом с участниками. Приём и редактирование алгоритмов откроются перед каждым раундом.</p>
         <a className="link-button" href={"/join/" + encodeURIComponent(snapshot.event.code)} target="_blank" rel="noreferrer">Открыть вход участника</a>
       </div>}
       <div className="action-row conduct-controls">
         {phase === "draft" && <button className="admin-primary" disabled={busy} onClick={() => act("open")}><Flag size={17} /> Открыть подключение</button>}
-        {phase === "lobby" && <button className="admin-primary" disabled={busy || snapshot.participants.length < 2} onClick={() => act("start")}><Play size={17} /> Запустить первый раунд</button>}
+        {phase === "lobby" && <button className="admin-primary" disabled={busy || snapshot.participants.length < 2} onClick={() => act("start")}><Play size={17} /> Открыть подготовку</button>}
         {phase === "lobby" && snapshot.participants.length < 2 && <p className="admin-note">Для начала нужны минимум два участника.</p>}
         {phase === "writing" && <>
           {snapshot.event.paused_ms === null ? <button disabled={busy} onClick={() => act("pause")}><Pause size={17} /> Пауза</button>
@@ -56,13 +56,13 @@ export function Conduct({ id, close }: { id: number; close: () => void }) {
             onChange={event => setSeconds(Number(event.target.value))} /></label>
           <button disabled={busy || seconds < 1 || seconds > 600} onClick={() => act("add", { seconds })}><TimerReset size={16} /> Добавить время</button>
           <button className="admin-primary" disabled={busy} onClick={() => {
-            if (window.confirm("Завершить приём решений? Будут зафиксированы последние сохранённые версии.")) act("stop");
+            if (window.confirm("Завершить приём решений на текущий раунд? В матч попадут последние успешно сданные версии. Если предусмотрен следующий раунд, редактирование откроется снова перед ним.")) act("stop");
           }}><Square size={16} /> Завершить приём решений</button>
         </>}
         {phase === "results" && <button className="admin-primary" disabled={busy} onClick={() => {
           if (snapshot.event.ordinal + 1 < snapshot.event.round_count || window.confirm("Завершить соревнование и опубликовать итоговый зачёт?")) act("next");
         }}>
-          {snapshot.event.ordinal + 1 < snapshot.event.round_count ? "Следующий раунд" : "Завершить соревнование"}</button>}
+          {snapshot.event.ordinal + 1 < snapshot.event.round_count ? "Подготовка следующего раунда" : "Завершить соревнование"}</button>}
       </div>
       <section className="panel resource-list">
         <div className="panel-heading"><h2>Участники</h2>

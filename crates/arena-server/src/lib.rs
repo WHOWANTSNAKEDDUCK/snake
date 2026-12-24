@@ -4,6 +4,7 @@ use std::sync::Arc;
 use axum::{Router, routing::get};
 
 mod admin;
+mod demo;
 mod training;
 mod view;
 
@@ -19,6 +20,7 @@ pub fn router(admin: Arc<AdminStore>) -> Router {
             "/api/training",
             training::router(training::Sessions::default()),
         )
+        .nest("/api/demo", demo::router())
         .nest("/api/admin", admin::router(admin.clone()))
         .nest("/api/contest", admin::live::router(admin))
 }

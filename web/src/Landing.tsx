@@ -7,31 +7,20 @@ import { ParticleBackground } from "./ParticleBackground";
 import "./landing.css";
 
 const steps = [
-  ["Напиши алгоритм", "Используй простые команды на русском языке, чтобы научить змейку двигаться и принимать решения."],
-  ["Проверь стратегию", "Запусти алгоритм на тренировочном поле, найди ошибки и улучши своё решение."],
-  ["Выйди на арену", "Соревнуйся с другими участниками на общем поле. Побеждает лучший алгоритм."],
+  ["Напиши алгоритм", "Змейка движется сама. На каждом шаге твой код выбирает: вперёд, налево или направо относительно головы."],
+  ["Проверь стратегию", "Запускай код по шагам и смотри, какие клетки видит змейка и почему выбирает поворот."],
+  ["Выйди на арену", "Сдай стратегию, сыграй раунд и улучшай алгоритм перед следующим матчем."],
 ];
 
-const modes = [
-  {
-    title: "Охота за едой",
-    text: "Собери больше еды, чем соперники. Каждая ягода приносит очки и увеличивает длину змейки.",
-    grid: ["...#.....", "..aA.*...", "..a.....*", "*.......b", "....*.Bbb"],
-  },
-  {
-    title: "Последний выживший",
-    text: "Уклоняйся от столкновений и пополняй энергию едой. Последняя живая змейка побеждает.",
-    grid: ["..*......", ".aaaaA...", "......Bbb", "....#....", ".*......."],
-  },
-  {
-    title: "Захват пространства",
-    text: "Расти на каждом ходу и оставляй себе пути отхода. Тела выбывших змей остаются на поле.",
-    grid: ["aaaa.....", "a..a.ccc.", "a..A.c.c.", "a....c.c.", "aa...ccc."],
-  },
+const rules = [
+  ["Собирай ягоды", "Каждое яблоко увеличивает длину змейки. Новое яблоко сразу появляется на свободной клетке: количество еды постоянно."],
+  ["Оставайся в игре", "Избегай стен и столкновений. При столкновении голов обе погибают независимо от длины. Тело погибшей исчезает."],
+  ["Займи первое место", "Живые всегда выше погибших. Среди живых решает длина, среди погибших — прожитые тики, затем длина. Если погибли все, победителя нет."],
 ];
+const exampleBoard = ["...#.....", "..aA.*...", "..a.....*", "*.......b", "....*.Bbb"];
 
 const cellColors: Record<string, string> = {
-  a: "snake", A: "head", b: "rival", B: "rival-head", c: "fallen", "*": "food", "#": "obstacle",
+  a: "snake", A: "head", b: "rival", B: "rival-head", "*": "food", "#": "obstacle",
 };
 
 function ModeBoard({ rows }: { rows: string[] }) {
@@ -49,7 +38,8 @@ export function Landing() {
         <Brand />
         <nav aria-label="Разделы главной страницы">
           <a href="#how">Как это работает</a>
-          <a href="#modes">Режимы игры</a>
+          <a href="#modes">Правила игры</a>
+          <a href="/textbook">Учебник</a>
         </nav>
         <a className="landing-teacher-link" href="/admin"><GraduationCap size={19} aria-hidden="true" />Преподавателю</a>
       </div>
@@ -82,13 +72,14 @@ export function Landing() {
       </section>
       <section className="landing-modes" id="modes">
         <div className="landing-shell landing-section">
-          <h2>Соревновательные режимы</h2>
-          <div className="landing-mode-grid">
-            {modes.map(mode => <article key={mode.title}>
-              <ModeBoard rows={mode.grid} />
-              <h3>{mode.title}</h3>
-              <p>{mode.text}</p>
-            </article>)}
+          <h2>Выживание</h2>
+          <div className="landing-survival">
+            <ModeBoard rows={exampleBoard} />
+            <ol className="landing-rules">
+              {rules.map(([title, detail], i) => <li key={title}>
+                <span className="landing-step-number">0{i + 1}</span><div><h3>{title}</h3><p>{detail}</p></div>
+              </li>)}
+            </ol>
           </div>
         </div>
       </section>

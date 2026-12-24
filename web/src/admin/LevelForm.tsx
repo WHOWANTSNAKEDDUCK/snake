@@ -5,9 +5,9 @@ import { FlaskConical, Save } from "lucide-react";
 import type { LevelDetail } from "../api";
 import { Workspace } from "../Training";
 import { MapEditor } from "./MapEditor";
-import { adminRequest, defaultRules, difficulties, mapIssue, previewClient, previewDetail, MAX_PLAYERS, competitionModes, type CompetitionRules, type Mode, type Draft, type SavedLevel } from "./model";
+import { adminRequest, difficulties, mapIssue, previewClient, previewDetail, MAX_PLAYERS, type Draft, type SavedLevel } from "./model";
 
-type Numeric = "writing_seconds" | "players" | "length" | "max_steps" | "ticks_per_second";
+type Numeric = "writing_seconds" | "vision_size" | "players" | "length" | "max_steps" | "ticks_per_second";
 
 export function LevelForm({ initial, id, template, onSaved, onDirty, onBusy, onClose, onNew }: {
   initial: Draft; id?: number; template?: boolean; onSaved: (level: SavedLevel) => void;
@@ -36,7 +36,7 @@ export function LevelForm({ initial, id, template, onSaved, onDirty, onBusy, onC
 
   async function submit(action: "save" | "preview") {
     if (busy) return;
-    if (!draft.competition) { setError("Выбери соревновательный режим."); return; }
+    if (!draft.competition) { setError("Не заданы правила выживания."); return; }
     if (!draft.title.trim() || !draft.description.trim() || issue) {
       setError(issue || "Укажи название и описание задания.");
       return;
@@ -54,8 +54,8 @@ export function LevelForm({ initial, id, template, onSaved, onDirty, onBusy, onC
     finally { setBusy(false); }
   }
 
-  const number = (name: string, field: Numeric, min: number, max: number) => (
-    <label key={field}>{name}<input type="number" min={min} max={max} value={Number.isNaN(draft[field]) ? "" : draft[field]}
+  const number = (name: string, field: Numeric, min: number, max: number, step = 1) => (
+    <label key={field}>{name}<input type="number" min={min} max={max} step={step} value={Number.isNaN(draft[field]) ? "" : draft[field]}
       onChange={event => {
         const value = event.target.valueAsNumber;
         change(field === "players" && Number.isInteger(value) && value >= 2 && value < draft.starts.length
@@ -68,20 +68,6 @@ export function LevelForm({ initial, id, template, onSaved, onDirty, onBusy, onC
   );
 
   const rules = draft.competition;
-  function selectMode(mode: Mode) {
-    const freeCells = draft.width * draft.height - draft.obstacles.length - draft.players * draft.length;
-    change({ objective: { kind: "score" }, food_target: 0, refill_food: false, last_survivor: false,
-      food: mode === "territory" ? [] : draft.food,
-      competition: { ...defaultRules(mode, freeCells, draft.food.length), length_advantage: rules?.length_advantage ?? true } });
-  }
-  function updateRules(data: Partial<CompetitionRules>) {
-    if (rules) change({ competition: { ...rules, ...data } });
-  }
-  const ruleNumber = (label: string, field: Exclude<keyof CompetitionRules, "mode" | "length_advantage">, min = 0, max = 5000) => (
-    <label key={field}>{label}<input type="number" min={min} max={max} value={rules?.[field] ?? ""}
-      onChange={event => updateRules({ [field]: event.target.value === "" && ["energy", "respawn_delay", "food_goal"].includes(field) ? null : event.target.valueAsNumber })} /></label>
-  );
-
   if (preview) return <div className="preview-page">
     <div className="section-lead"><div><h1>{preview.detail.title}</h1><p>{preview.detail.board.snakes.length > 1
       ? "В предпросмотре все змейки выполняют один алгоритм."
@@ -118,7 +104,7 @@ export function LevelForm({ initial, id, template, onSaved, onDirty, onBusy, onC
                 const difficulty = event.target.value as Draft["difficulty"];
                 change({ difficulty, loops: difficulty !== "beginner", conditions: difficulty === "advanced" || (Boolean(rules) && difficulty === "intermediate"), logic: difficulty === "advanced" });
               }}>{Object.entries(difficulties).map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></label>
-              {number("Время задания, с", "writing_seconds", 10, 7200)}
+              {number("Время подготовки, с", "writing_seconds", 10, 7200)}
             </div>
             <div className="check-row">{flag("Циклы", "loops", draft.difficulty === "beginner")}
               {flag("Условия", "conditions", draft.difficulty !== "advanced" && !(rules && draft.difficulty === "intermediate"))}
@@ -128,37 +114,20 @@ export function LevelForm({ initial, id, template, onSaved, onDirty, onBusy, onC
         </section>
         <section className="panel"><div className="panel-heading"><h2>Правила арены</h2></div>
           <div className="admin-fields">
-            <label>Режим<select value={rules?.mode ?? "food_hunt"} onChange={event => selectMode(event.target.value as Mode)}>
-              {Object.entries(competitionModes).map(([id,[label]]) => <option key={id} value={id}>{label}</option>)}
-            </select></label>
-            {rules && <small>{competitionModes[rules.mode][1]}</small>}
+            <div><strong>Выживание</strong><small>Собирай ягоды, увеличивай длину и избегай столкновений. При попадании голов в одну клетку или обмене клетками обе змейки погибают, яблоко остаётся на поле. Выбывшие исчезают без возрождения. Среди выживших побеждает самая длинная змейка.</small></div>
             <div className="form-grid">
               {number("Вместимость карты", "players", 2, MAX_PLAYERS)}{number("Длина змейки", "length", 1, 12)}
               {number("Лимит шагов", "max_steps", 1, 5000)}{number("Шагов в секунду", "ticks_per_second", 1, 20)}
+              {number("Сторона квадрата обзора, клеток", "vision_size", 3, 41, 2)}
+              <small>Обзор центрирован на голове и поворачивается вместе со змейкой. Нечётное число от 3 до 41, по умолчанию 11.</small>
               <small>Стартов на карте: {draft.starts.length} / {draft.players}.</small>
             </div>
-            {rules ? <>
-              <label>Столкновение головами<select value={String(rules.length_advantage)} onChange={event => updateRules({ length_advantage: event.target.value === "true" })}>
-                <option value="true">Преимущество длины</option><option value="false">Все головы выбывают</option>
-              </select></label>
-              {rules.mode !== "territory" && <div className="form-grid">
-                {ruleNumber("Еда на старте", "food_initial", 0, 100)}
-                {ruleNumber("Минимум еды", "food_minimum", 0, 100)}
-                {ruleNumber("Максимум еды", "food_maximum", 0, 100)}
-                {ruleNumber("Шагов между появлениями еды", "food_period")}
-              </div>}
-              {rules.mode === "survival" && <>
-                <label className="check-label"><input type="checkbox" checked={rules.energy !== null}
-                  onChange={event => updateRules({ energy: event.target.checked ? 100 : null })} />Энергия</label>
-                {rules.energy !== null && ruleNumber("Максимальная энергия", "energy", 1)}
-              </>}
-              {rules.mode === "food_hunt" && <>
-                <label className="check-label"><input type="checkbox" checked={rules.respawn_delay !== null}
-                  onChange={event => updateRules({ respawn_delay: event.target.checked ? 5 : null })} />Возрождение</label>
-                {rules.respawn_delay !== null && ruleNumber("Задержка возрождения, шаги", "respawn_delay", 1)}
-                {ruleNumber("Цель по еде, необязательно", "food_goal", 1)}
-              </>}
-            </> : null}
+            {rules && <label>Количество яблок<input type="number" min={0} max={100}
+              value={Number.isNaN(rules.food_initial) ? "" : rules.food_initial} onChange={event => {
+                const apples = event.target.valueAsNumber;
+                change({ competition: { ...rules, food_initial: apples, food_minimum: apples, food_maximum: apples,
+                  length_advantage: false, food_period: 0 } });
+              }} /><small>Общее число яблок включает размещённые вручную. Остальные распределяются псевдослучайно по свободным клеткам; каждое съеденное яблоко сразу восполняется.</small></label>}
           </div>
         </section>
       </div>

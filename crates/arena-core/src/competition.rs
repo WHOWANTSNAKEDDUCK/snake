@@ -42,8 +42,8 @@ impl CompetitionRules {
                 u64::from(u32::MAX - snake.deaths()),
                 snake.successful_steps(),
             ),
-            CompetitionMode::Survival if alive => (true, food, length, 0),
-            CompetitionMode::Survival => (false, snake.steps_alive(), food, length),
+            CompetitionMode::Survival if alive => (true, length, 0, 0),
+            CompetitionMode::Survival => (false, snake.steps_alive(), length, 0),
             CompetitionMode::Territory if alive => (true, length, 0, 0),
             CompetitionMode::Territory => (false, snake.steps_alive(), 0, 0),
         }

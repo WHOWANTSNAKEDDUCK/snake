@@ -79,6 +79,10 @@ impl Default for ArenaConfig {
 pub enum ConfigError {
     /// Нулевой размер или размер стороны выше допустимого предела.
     InvalidDimensions,
+    /// The local vision square must have an odd side between 3 and 41 cells.
+    InvalidVisionSize(u16),
+    /// On a demo field all requested snakes must have disjoint starts and first steps.
+    InvalidDemoPlacement,
     /// Частота тиков вне диапазона 1..=60.
     InvalidTicksPerSecond,
     /// Лимит участников вне диапазона 1..=MAX_SNAKES.

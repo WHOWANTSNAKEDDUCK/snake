@@ -29,11 +29,22 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     if web.join("index.html").is_file() {
         use axum::routing::get_service;
         use tower_http::services::{ServeDir, ServeFile};
-        let page = get_service(ServeFile::new(web.join("index.html")));
+        let page = get_service(ServeFile::new(web.join("index.html"))).layer(
+            axum::middleware::map_response(|mut response: axum::response::Response| async move {
+                response.headers_mut().insert(
+                    axum::http::header::CACHE_CONTROL,
+                    axum::http::HeaderValue::from_static("no-cache, must-revalidate"),
+                );
+                response
+            }),
+        );
         app = app.nest_service("/assets", ServeDir::new(web.join("assets")));
         for path in [
             "/",
             "/training",
+            "/demo",
+            "/textbook",
+            "/textbook/",
             "/join",
             "/join/{id}",
             "/display/{id}",

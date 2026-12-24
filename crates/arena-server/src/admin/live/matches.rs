@@ -9,7 +9,7 @@ use std::{
 use arena_core::{Arena, DeathReason, MatchEndReason, MatchState, SnakeId, SnakeStatus};
 use rusqlite::{Connection, params};
 use serde::Serialize;
-use snake_dsl::{Interpreter, Limits, Program, step_arena};
+use snake_dsl::{Interpreter, Limits, Program, step_arena_with_vision};
 
 use super::{Error, Result, db, levels};
 
@@ -19,6 +19,7 @@ pub struct Active {
     ids: BTreeMap<SnakeId, i64>,
     interpreters: BTreeMap<SnakeId, Interpreter>,
     failures: BTreeMap<SnakeId, snake_dsl::Diagnostic>,
+    vision_size: u16,
     next: Instant,
     interval: Duration,
     compute: Duration,
@@ -84,10 +85,10 @@ fn advance(conn: &mut Connection, live: &mut BTreeMap<i64, Active>, id: i64) -> 
         }
         "frozen" => {
             let tx = db::transaction(conn)?;
-            let level = db::level(&tx, &e)?.0;
+            let features = db::common_features(&tx, id)?;
             for entry in programs(&tx, &e)? {
                 let Some(source) = entry.source else { continue };
-                let checked = Program::check(&source, level.features(), Limits::default());
+                let checked = Program::check(&source, features, Limits::default());
                 let status = if checked.is_ok() {
                     "eligible"
                 } else {
@@ -102,10 +103,14 @@ fn advance(conn: &mut Connection, live: &mut BTreeMap<i64, Active>, id: i64) -> 
         // После отсчёта создаём арену только для допущенных программ и распределяем старты по seed.
         "countdown" => {
             let mut entries = programs(conn, &e)?;
-            let level = db::level(conn, &e)?.0;
+            let level = db::level(conn, &e)?.0.canonical().compatible_starter();
+            if !level.is_survival() {
+                return Err(Error::conflict("Доступен только режим «Выживание»."));
+            }
             if level.rules().is_some() {
                 entries.sort_by(|a, b| a.name.cmp(&b.name));
             }
+            let features = db::common_features(conn, id)?;
             let seed = u64::from(level.seed).wrapping_add(e.ordinal as u64);
             let mut config = level.config().map_err(Error::invalid)?;
             if level.rules().is_some() {
@@ -118,7 +123,7 @@ fn advance(conn: &mut Connection, live: &mut BTreeMap<i64, Active>, id: i64) -> 
                 if entry.status == "eligible"
                     && let Some(source) = entry.source
                 {
-                    let program = Program::prepare(&source, level.features(), Limits::default())
+                    let program = Program::prepare(&source, features, Limits::default())
                         .map_err(Error::internal)?;
                     slot.name = entry.name;
                     config.starting_snakes.push(slot);
@@ -156,6 +161,7 @@ fn advance(conn: &mut Connection, live: &mut BTreeMap<i64, Active>, id: i64) -> 
                 id,
                 Active {
                     arena,
+                    vision_size: level.vision_size,
                     ids,
                     interpreters,
                     failures: BTreeMap::new(),
@@ -174,8 +180,12 @@ fn advance(conn: &mut Connection, live: &mut BTreeMap<i64, Active>, id: i64) -> 
             }
             if running.arena.state() != MatchState::Finished {
                 let started = Instant::now();
-                let report = step_arena(&mut running.arena, &mut running.interpreters)
-                    .map_err(Error::internal)?;
+                let report = step_arena_with_vision(
+                    &mut running.arena,
+                    &mut running.interpreters,
+                    running.vision_size,
+                )
+                .map_err(Error::internal)?;
                 running.compute += started.elapsed();
                 for (id, error) in report.failures {
                     running.failures.insert(id, error);
@@ -284,18 +294,14 @@ fn persist(conn: &mut Connection, e: &db::Event, running: &Active) -> Result<()>
             SnakeStatus::Dead(DeathReason::BotFailure) => failed.map_or(
                 "Ошибка исполнения алгоритма",
                 |failure| match failure.kind {
-                    snake_dsl::ErrorKind::ProgramEnded => {
-                        "Алгоритм завершился. Для непрерывного движения используй цикл."
-                    }
+                    snake_dsl::ErrorKind::ProgramEnded => "Исполнение программы остановлено.",
                     snake_dsl::ErrorKind::OperationBudget => {
                         "Алгоритм превысил лимит вычислений за ход."
                     }
                     _ => "Ошибка исполнения алгоритма",
                 },
             ),
-            SnakeStatus::Dead(DeathReason::Starvation) => {
-                "Змейке не хватило энергии. Попробуй чаще искать еду."
-            }
+            SnakeStatus::Dead(DeathReason::Starvation) => "Змейке не хватило энергии.",
             SnakeStatus::Dead(DeathReason::Wall { .. }) => "Столкновение со стеной",
             SnakeStatus::Dead(DeathReason::Obstacle { .. }) => "Столкновение с препятствием",
             SnakeStatus::Dead(DeathReason::OwnBody { .. }) => "Столкновение со своим телом",
@@ -319,6 +325,7 @@ fn persist(conn: &mut Connection, e: &db::Event, running: &Active) -> Result<()>
         });
         let state = states[&snake.id];
         let details = rules.map(|rules| serde_json::json!({
+            "rules_version":3, "alive":snake.status == SnakeStatus::Alive,
             "mode": match rules.mode {
                 arena_core::CompetitionMode::FoodHunt => "food_hunt",
                 arena_core::CompetitionMode::Survival => "survival",

@@ -1,0 +1,109 @@
+/* Минималистичная самостоятельная тренировка. Все правила привязаны к .training-compact/.workspace-standalone. */
+.training-compact { padding-bottom: 12px; }
+.training-compact .compact-lesson-heading { padding-block: 10px 11px; gap: 18px; align-items: start; }
+.training-compact .training-lesson-intro { min-width: 0; flex: 1 1 50%; }
+.training-compact .training-lesson-intro h1 { margin: 3px 0 3px; font-size: clamp(22px, 2vw, 29px); }
+.training-compact .breadcrumb { color:#557060; font-size:12px; }
+.training-goal { display:flex; gap:6px; align-items:baseline; color:#325943; font-size:14px; line-height:1.35; }
+.training-goal svg { align-self:center; flex:none; color:var(--green); }
+.training-goal strong { color:#1e4c34; }
+.training-description { margin-top:3px; font-size:12px; color:#557060; line-height:1.4; }
+.training-description summary { cursor:pointer; width:fit-content; color:#37644a; }
+.training-description p { margin:3px 0 0; font-size:13px; max-width:76ch; }
+.training-compact .compact-lesson-heading>.training-lesson-tools {
+  display:grid; grid-template-columns:minmax(0,1fr) max-content; gap:5px 8px; align-items:end;
+  flex:0 1 500px; min-width:0;
+}
+.training-compact .training-lesson-tools .level-select { width:100%; min-width:0; max-width:none; }
+.training-compact .training-lesson-tools .level-select select { font-size:14px; min-height:36px; }
+.training-compact .training-lesson-tools .training-open-tutorial { min-height:36px; font-size:13px; padding:6px 11px; background:#e8f4e9; }
+/* Optional panels appear as dialogs: opening them never consumes editor or board height. */
+.training-progress-menu { grid-column:1/-1; min-width:0; margin:0; width:100%; min-height:30px; padding:4px 2px; font-size:12px; color:#54705e; justify-content:flex-start; background:transparent; border-color:transparent; }
+.training-progress-menu span { font-weight:400; }
+.training-progress-menu strong { color:#31583f; font-size:12px; font-weight:650; }
+.training-progress-menu svg { color:#436a51; flex:none; margin-left:auto; }
+.training-compact .training-progress { margin:3px 0 0; }
+.training-compact .select-wrap,.training-compact .select-wrap select { min-width:0; max-width:100%; }
+.workspace.workspace-standalone {
+  grid-template-columns:minmax(320px, min(calc(var(--workspace-split) - 6px), calc(100% - 402px))) 12px minmax(390px,1fr);
+  grid-template-rows:minmax(max(540px,var(--workspace-height)),auto);
+  gap:8px 0; align-items:stretch;
+}
+.workspace-standalone.workspace-debug > .editor-panel,
+.workspace-standalone.workspace-debug > .arena-panel { height:auto; min-height:0; }
+.workspace-standalone .panel-heading { min-height:40px; }
+.workspace-standalone .editor-panel .panel-heading h2 { font-size:15px; }
+.workspace-standalone .editor-surface { position:relative; flex:1 1 0; min-height:260px; padding:0; }
+.workspace-standalone .editor-surface .code-host { position:absolute; inset:0; height:auto; }
+.workspace-standalone .editor-toolbar { padding:6px 10px; min-height:40px; }
+.workspace-standalone .editor-toolbar button { min-height:33px; font-size:13px; }
+.training-editor-extras { flex:0 0 auto; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:5px 8px; padding:3px 10px 6px; }
+.training-editor-extras button { min-width:0; min-height:36px; display:flex; justify-content:flex-start; align-items:center; gap:6px; padding:5px 8px; margin:0; border:1px solid #dce5dc; background:#f7faf6; border-radius:6px; color:#355941; font-size:13px; font-weight:650; text-align:left; overflow-wrap:anywhere; }
+.workspace-standalone .training-editor-extras .training-solution { max-height:none; overflow:visible; }
+.training-editor-extras button svg { flex:none; }
+.board-space-legacy { display:contents; }
+.workspace-standalone .report { padding:6px 10px; min-height:auto; font-size:13px; overflow-wrap:anywhere; }
+.workspace-standalone .report-at-arena { display:none; }
+.workspace-standalone .workspace-view-tabs { gap:4px; padding:4px 6px; min-height:42px; }
+.workspace-standalone .workspace-view-tabs button { font-size:13px; min-height:34px; padding:4px 7px; }
+.workspace-standalone .arena-content { padding:8px; }
+.workspace-standalone .controls { gap:5px; margin-bottom:4px; }
+.workspace-standalone .controls button { min-height:36px; font-size:13px; }
+.workspace-standalone .controls .primary { flex:1 1 auto; }
+.workspace-standalone .controls button[aria-label="Перезапустить"],.workspace-standalone .controls button[aria-label="Завершить тренировку"] { color:#496656; background:#f7faf6; padding-inline:8px; }
+.workspace-standalone .controls .speed span { display:none; }
+.workspace-standalone .controls .speed { color:#54705e; }
+.workspace-standalone .workspace-tick { font-size:13px; line-height:1.4; padding:4px 5px; margin:0 0 4px; color:#395b46; }
+.training-arena-status { font-size:13px; line-height:1.35; margin:2px 0 5px; padding:6px 8px; border-radius:6px; color:#345541; background:#edf6ed; }
+.training-arena-status.error { color:#8d3639; background:#f9eded; }
+/* Size the canvas from its own remaining stage, not a guessed control height.
+   A minimum usable panel size lets the page scroll naturally on short screens. */
+.workspace-standalone .arena-content { min-height:0; flex:1 1 0; }
+.workspace-standalone .workspace-view-body { display:flex; flex-direction:column; flex:1 1 0; min-height:315px; overflow:auto; }
+.workspace-standalone .workspace-view-body > :not(.training-arena-view) { flex:0 0 auto; }
+.workspace-standalone .training-arena-view { display:flex; flex-direction:column; flex:1 1 0; min-height:0; }
+.workspace-standalone .training-arena-settings { flex:none; align-self:flex-end; max-width:100%; margin:0 0 4px; font-size:13px; font-weight:500; min-height:32px; color:#41634e; padding:4px 7px; border:1px solid #d9e3da; border-radius:6px; background:#f7faf6; }
+.workspace-standalone .training-board-space { display:grid; place-items:center; flex:1 1 0; min-height:225px; min-width:0; container-type:size; }
+.workspace-standalone .board-frame { width:min(100cqw, calc((100cqh - 6px) * var(--board-aspect) + 6px)); max-width:100%; margin:0; }
+.workspace-standalone .training-success { flex:none; margin:0 0 5px; padding:6px 8px; font-size:14px; }
+.workspace-standalone .training-success button { min-height:33px; font-size:13px; }
+.workspace-standalone .report { flex:none; overflow-wrap:anywhere; }
+.training-accessory-dialog { width:min(620px, calc(100% - 24px)); max-width:100%; max-height:calc(100dvh - 26px); padding:0; border:1px solid #d4dfd5; border-radius:12px; color:#1d2c25; background:white; overflow:hidden; }
+.training-accessory-dialog::backdrop { background:#172a2173; }
+.training-accessory-panel { display:flex; flex-direction:column; max-height:calc(100dvh - 28px); min-width:0; overflow:hidden; }
+.training-accessory-panel > header { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:10px 14px; border-bottom:1px solid #e0e9df; flex:none; }
+.training-accessory-panel > header h2 { font-size:17px; }
+.training-accessory-panel > header button { flex:none; width:38px; height:38px; padding:0; }
+.training-accessory-content { padding:14px; overflow:auto; min-height:0; overflow-wrap:anywhere; }
+.training-accessory-content .reference-body { max-height:none; padding:0; overflow:visible; }
+.training-accessory-content .training-progress { margin:0; }
+.training-solution-content p { margin:0 0 12px; color:#52635a; font-size:14px; line-height:1.45; }
+.training-solution-content pre { margin:0; background:#192825; color:#e7f4e8; border-radius:7px; padding:12px; white-space:pre-wrap; overflow-wrap:anywhere; font:14px/1.5 var(--mono); }
+.workspace-standalone .preview-scores { display:flex; flex-wrap:wrap; gap:4px 10px; list-style:none; margin:8px 0 0; padding:2px 4px; font-size:12px; color:#43644f; }
+@media(max-width:950px) {
+  .training-compact .compact-lesson-heading { display:grid; grid-template-columns:minmax(0,1fr); gap:8px; padding-top:9px; }
+  .training-compact .compact-lesson-heading>.training-lesson-tools { width:100%; grid-template-columns:minmax(0,1fr) max-content; gap:5px; max-width:none; }
+  .training-compact .training-lesson-tools .training-open-tutorial { min-width:0; min-height:40px; padding-inline:7px; white-space:normal; }
+  .training-compact .training-lesson-tools .level-select select { min-height:40px; }
+  .training-progress-menu { font-size:12px; }
+  .workspace.workspace-standalone { grid-template-columns:minmax(0,1fr); grid-template-rows:auto; gap:9px; }
+  .workspace-standalone .workspace-divider { display:none; }
+  .workspace-standalone .mobile-workspace-nav { display:flex; position:sticky; top:0; z-index:20; align-items:center; gap:6px; padding:6px; margin-bottom:4px; background:#f4f6f2; border:1px solid var(--border); border-radius:var(--control-radius); box-shadow:0 3px 8px #1d2c2514; }
+  .workspace-standalone .mobile-workspace-nav button { flex:1; min-width:0; padding:6px; min-height:40px; }
+  .workspace-standalone #workspace-editor,.workspace-standalone #workspace-arena { scroll-margin-top:68px; }
+  .workspace-standalone .editor-surface { flex:none; min-height:clamp(240px,40dvh,460px); }
+  .workspace-standalone .arena-content { flex:0 0 auto; }
+  .workspace-standalone .workspace-view-body { min-height:0; flex:0 0 auto; display:block; overflow:visible; scrollbar-gutter:auto; }
+  .workspace-standalone .training-arena-view { min-height:0; display:block; }
+  .workspace-standalone .training-arena-settings { display:flex; margin-left:auto; }
+  .workspace-standalone .training-board-space { display:block; container-type:normal; min-height:0; }
+  .workspace-standalone .board-frame { width:min(100%, 680px); max-width:100%; margin:auto; }
+  .workspace-standalone .controls button,.workspace-standalone .workspace-view-tabs button,.training-editor-extras button,.workspace-standalone .training-arena-settings { min-height:40px; }
+  .workspace-standalone .controls button { padding-inline:7px; }
+}
+@media(max-width:360px) {
+  .training-compact .compact-lesson-heading>.training-lesson-tools { grid-template-columns:minmax(0,1fr); }
+  .training-editor-extras { grid-template-columns:minmax(0,1fr); }
+}
+.training-compact .training-rule { margin:3px 0 0 22px; color:#52675a; font-size:13px; line-height:1.35; }
+.training-compact .training-rule strong { color:#405d49; }

@@ -1,0 +1,78 @@
+.vision-tools{display:grid;gap:.45rem;margin-top:.7rem;font-size:.88rem;color:#355448;min-width:0}.vision-tools>label{display:flex;align-items:center;gap:.4rem;font-weight:650}.vision-tools>label input{width:auto;margin:0;accent-color:#176646}.tick-debug{border:1px solid #d5e1d8;border-radius:8px;padding:.55rem .7rem;min-width:0;overflow:hidden}.tick-debug summary{cursor:pointer;font-weight:650;color:#204e39}.vision-tabs{display:flex;gap:.35rem;flex-wrap:wrap;margin:.6rem 0}.vision-tabs button{font-size:.82rem;padding:.3rem .6rem}.vision-tabs button[aria-pressed=true]{background:#196246;color:white}.vision-list{margin:.5rem 0}.vision-list>div{padding:.32rem 0;border-bottom:1px solid #e3ebe5}.vision-list dt{font-weight:650}.vision-list dd{margin:.1rem 0;overflow-wrap:anywhere}.vision-list code{display:block}.vision-label,.vision-key{font-size:.82rem}.decision-line{padding:.45rem;background:#edf5ee;border-radius:.3rem}.vision-scroll{max-height:24rem;overflow:auto}.vision-key{display:flex;flex-wrap:wrap;gap:.25rem .6rem}.vision-matrix{border-collapse:collapse;font:12px/1.35 ui-monospace,monospace}.vision-matrix th,.vision-matrix td{height:1.55rem;min-width:1.55rem;text-align:center;border:1px solid #cfdcd2;padding:.12rem}.vision-matrix td{background:#f2f7f0}.vision-matrix [data-cell=стена]{background:#65746b;color:white}.vision-matrix [data-cell=яблоко]{color:#a72944}.vision-matrix [data-cell=своя_голова],.vision-matrix [data-cell=тело_свое]{background:#196c49;color:white}.vision-matrix [data-cell=голова_соперника],.vision-matrix [data-cell=тело_соперника]{background:#566a9c;color:white}
+
+/* Общее рабочее место тренировки, практики участника и предпросмотра. */
+.workspace.workspace-debug { --workspace-height: 580px; --workspace-split: 52%; grid-template-columns: minmax(0, calc(var(--workspace-split) - 7px)) 12px minmax(0, 1fr); gap: 12px 0; align-items: stretch; }
+.workspace-debug > .editor-panel, .workspace-debug > .arena-panel { height: var(--workspace-height); display: flex; flex-direction: column; min-height: 0; }
+.workspace-debug .panel-heading { flex: 0 0 auto; }
+.workspace-debug .editor-surface { flex: 1 1 auto; min-height: 0; overflow: hidden; }
+.workspace-debug .code-host { height: 100%; }
+.workspace-debug .editor-toolbar, .workspace-debug .report, .workspace-debug .training-solution { flex: 0 0 auto; }
+.workspace-debug .training-solution { max-height: 22%; overflow: auto; }
+.workspace-divider { cursor: col-resize; min-width: 12px; touch-action: none; position: relative; }
+.workspace-divider::before { content: ""; position: absolute; inset: 12px 4px; background: #d3ddd4; border-radius: 4px; }
+.workspace-divider:hover::before, .workspace-divider:focus-visible::before { background: #24784b; }
+.workspace-debug .workspace-view-tabs { display: flex; gap: 4px; padding: 6px; flex-wrap: wrap; }
+.workspace-view-tabs button { flex: 1 1 auto; min-width: 0; padding: 6px 8px; font-size: 13px; white-space: normal; }
+.workspace-view-tabs button[aria-pressed=true] { border-color: #8dbfa0; background: #e4f3e7; color: #155336; }
+.workspace-debug .arena-content { display: flex; flex-direction: column; min-height: 0; flex: 1 1 auto; padding: 9px; }
+.workspace-debug .goal { flex: none; margin-bottom: 6px; }
+.workspace-debug .controls { flex: none; gap: 4px; margin-bottom: 4px; align-items: center; }
+.workspace-debug .controls button { min-height: 34px; padding: 6px 8px; font-size: 13px; }
+.workspace-debug .controls .primary { flex: 1 1 auto; }
+.workspace-debug .speed { margin: 0; gap: 4px; white-space: nowrap; flex: 0 1 auto; }
+.workspace-debug .speed select { padding: 4px; min-height: 31px; margin: 0; }
+.workspace-tick { flex: none; margin: 3px 0 7px; color: #426452; font-size: 12px; line-height: 1.4; overflow-wrap: anywhere; }
+.workspace-view-body { min-height: 0; flex: 1 1 auto; overflow: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
+.workspace-view-body > [hidden] { display: none !important; }
+.workspace-debug .board-frame { width: min(100%, clamp(230px, calc((var(--workspace-height) - 200px) * var(--board-aspect)), 660px)); max-width: 100%; margin-top: 5px; }
+.workspace-debug .stats { margin-bottom: 4px; }
+.workspace-debug .legend { padding-block: 6px; }
+@media (max-width: 1020px) and (min-width: 691px) {
+  .workspace-debug .controls .speed span { display: none; }
+}
+@media (max-width: 690px) {
+  .workspace.workspace-debug { grid-template-columns: minmax(0,1fr); gap: 9px; }
+  .workspace-debug .workspace-divider { display: none; }
+  .workspace-debug > .editor-panel, .workspace-debug > .arena-panel { height: auto; }
+  .workspace-debug .editor-surface { flex: 0 0 auto; }
+  .workspace-debug .code-host { height: clamp(210px,40dvh,440px); }
+  .workspace-debug .workspace-view-body { overflow: visible; }
+  .workspace-debug .board-frame { width: 100%; max-width: 100%; }
+  .workspace-debug .controls button { min-height: 40px; }
+  .workspace-view-tabs button { font-size: 12px; padding: 5px 4px; }
+  .workspace-debug .training-solution { max-height: 220px; }
+}
+
+/* Компактная шапка рабочих экранов: подробное задание раскрывается по запросу. */
+.workspace-lesson > div, .live-writing > div:first-child { min-width: 0; flex: 1 1 auto; }
+.compact-description { min-width: 0; overflow-wrap: anywhere; color: var(--muted); font-size: 13px; line-height: 1.35; }
+.description-disclosure summary { display: flex; align-items: baseline; gap: 7px; color: #355a46; cursor: pointer; min-width: 0; }
+.description-disclosure summary::before { content: "▸"; flex: none; }
+.description-preview { overflow: hidden; display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; }
+.description-more { display: none; color: var(--green); font-weight: 600; }
+.description-disclosure[open] summary::before { content: "▾"; }
+.description-disclosure[open] .description-preview { display: none; }
+.description-disclosure[open] .description-more { display: inline; }
+.description-disclosure p { margin: 4px 0 0 !important; }
+@media (min-width: 691px) {
+  .workspace-top .top-inner { height: 50px; min-height: 0; }
+  .workspace-lesson.lesson { padding: 8px 0 9px; gap: 12px; align-items: center; }
+  .workspace-lesson h1, .live-writing h1 { font-size: clamp(22px,2vw,28px); margin: 2px 0 3px; }
+  .workspace-lesson .breadcrumb, .live-writing .breadcrumb { font-size: 11px; }
+  .workspace-lesson .compact-description, .live-writing .compact-description { font-size: 12px; line-height: 1.3; }
+  .workspace-lesson .level-select { flex: 0 1 330px; max-width: 40%; }
+  .workspace-lesson .level-select select { min-height: 34px; padding-block: 4px; }
+  .workspace-debug .panel-heading.workspace-view-tabs { min-height: 39px; padding-block: 3px; }
+  .workspace-debug .workspace-view-tabs button { min-height: 32px; padding-block: 4px; }
+  .workspace-debug .goal { padding: 5px 7px; margin-bottom: 4px; font-size: 12px; }
+  .workspace-debug .arena-content { padding: 7px; }
+  .workspace-debug .workspace-tick { margin-block: 2px 5px; }
+}
+@media (max-width: 690px) {
+  .description-preview { -webkit-line-clamp: 2; }
+  .workspace-lesson.lesson { padding-block: 12px; gap: 10px; }
+}
+
+.workspace-header-links { display:flex; gap:6px; align-items:center; flex-wrap:wrap; }
+.workspace-header-links .link-button { font-size:13px; }
+@media(max-width:550px) { .workspace-header-links { gap:4px; }.workspace-header-links .link-button { font-size:12px;padding:5px 7px;min-height:32px; } }

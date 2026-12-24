@@ -29,3 +29,7 @@ Desktop.ini
 *.pem
 *.key
 /docs/coursework-materials/
+
+# Python QA caches
+__pycache__/
+*.py[cod]

@@ -74,6 +74,8 @@ pub(super) struct LevelDraft {
     pub logic: bool,
     pub starter: String,
     pub writing_seconds: u32,
+    #[serde(default = "default_vision_size")]
+    pub vision_size: u16,
     pub width: u16,
     pub height: u16,
     pub players: usize,
@@ -118,7 +120,8 @@ impl Rules {
     fn title(self) -> &'static str {
         match self.mode {
             Mode::FoodHunt => "Охота за едой",
-            Mode::Survival => "Последний выживший",
+            Mode::Survival if self.energy.is_some() => "Последний выживший",
+            Mode::Survival => "Выживание",
             Mode::Territory => "Захват пространства",
         }
     }
@@ -129,7 +132,7 @@ impl Rules {
                 "Собери больше еды. При равенстве учитываются смерти и успешные шаги."
             }
             Mode::Survival => {
-                "Останься последним. На лимите шагов выживших сравнивают по еде и длине."
+                "Выживи и набери как можно большую длину. Каждое съеденное яблоко добавляет сегмент и сразу заменяется новым. При столкновении голов обе змейки гибнут независимо от длины."
             }
             Mode::Territory => {
                 "Останься последним. Змейка растёт каждый ход, тела выбывших остаются на поле."
@@ -138,16 +141,59 @@ impl Rules {
     }
 }
 
+const fn default_vision_size() -> u16 {
+    11
+}
+
 impl LevelDraft {
+    /// Старые сохранённые карты могут содержать пример для прежнего DSL. При запуске
+    /// не подставляем его ученику, но не перезаписываем оригинал и архивы.
+    pub fn compatible_starter(mut self) -> Self {
+        if !self.starter.is_empty()
+            && Program::check(&self.starter, self.features(), Limits::default()).is_err()
+        {
+            self.starter.clear();
+        }
+        self
+    }
+
+    pub(super) fn is_survival(&self) -> bool {
+        self.competition
+            .is_some_and(|rules| rules.mode == Mode::Survival)
+    }
+
+    pub(super) fn is_public_template(&self) -> bool {
+        self.is_survival() || (self.competition.is_none() && self.players == 1)
+    }
+
+    pub(super) fn canonical(mut self) -> Self {
+        if let Some(rules) = self
+            .competition
+            .as_mut()
+            .filter(|rules| rules.mode == Mode::Survival)
+        {
+            self.description = self.description.replace(
+                "Один алгоритм действует во всех раундах:",
+                "Перед каждым раундом можно изменить алгоритм.",
+            );
+            rules.length_advantage = false;
+            rules.food_minimum = rules.food_initial;
+            rules.food_maximum = rules.food_initial;
+            rules.food_period = 0;
+            rules.energy = None;
+            rules.respawn_delay = None;
+            rules.food_goal = None;
+        }
+        self
+    }
+
     pub fn features(&self) -> Features {
         Features {
             loops: self.loops,
             conditions: self.conditions,
             logic: self.logic,
             advanced: matches!(self.difficulty, Difficulty::Advanced),
-            energy: self
-                .competition
-                .is_some_and(|rules| rules.mode == Mode::Survival && rules.energy.is_some()),
+            energy: false,
         }
     }
 
@@ -184,9 +230,9 @@ impl LevelDraft {
                     period: rules.food_period,
                 }
             },
-            energy: rules.energy.filter(|_| rules.mode == Mode::Survival),
-            respawn_delay: rules.respawn_delay.filter(|_| rules.mode == Mode::FoodHunt),
-            food_goal: rules.food_goal.filter(|_| rules.mode == Mode::FoodHunt),
+            energy: None,
+            respawn_delay: None,
+            food_goal: None,
         })
     }
 
@@ -238,6 +284,9 @@ impl LevelDraft {
         if !(4..=40).contains(&self.width) || !(4..=40).contains(&self.height) {
             return Err("Ширина и высота должны быть от 4 до 40 клеток.".into());
         }
+        if !(3..=41).contains(&self.vision_size) || self.vision_size.is_multiple_of(2) {
+            return Err("Размер области видимости должен быть нечётным числом от 3 до 41.".into());
+        }
         let minimum = if self.competition.is_some() { 2 } else { 1 };
         if !(minimum..=arena_core::config::MAX_SNAKES).contains(&self.players)
             || self.starts.len() != self.players
@@ -264,6 +313,7 @@ impl LevelDraft {
         }
         if (self.loops && matches!(self.difficulty, Difficulty::Beginner))
             || (self.conditions
+                && !(self.competition.is_none() && self.players == 1)
                 && !matches!(self.difficulty, Difficulty::Advanced)
                 && !(self.competition.is_some()
                     && matches!(self.difficulty, Difficulty::Intermediate)))
@@ -341,6 +391,15 @@ impl LevelDraft {
             - self.obstacles.len()
             - self.players * self.length;
         if let Some(rules) = self.competition {
+            if self.is_survival() && self.food.len() > rules.food_initial {
+                return Err("Количество вручную расставленных яблок превышает заданное число яблок на поле.".into());
+            }
+            if self.is_survival() && rules.food_initial > free.min(100) {
+                return Err(
+                    "Число яблок должно быть от 0 до 100 и не превышать число свободных клеток."
+                        .into(),
+                );
+            }
             let invalid_food = rules.mode != Mode::Territory
                 && (rules.food_maximum > free.min(100)
                     || rules.food_initial > rules.food_maximum
@@ -507,18 +566,26 @@ const MODES: [Mode; 3] = [Mode::FoodHunt, Mode::Survival, Mode::Territory];
 fn rules_for(mode: Mode) -> Rules {
     let initial = match mode {
         Mode::FoodHunt => 20,
-        Mode::Survival => 15,
+        Mode::Survival => 10,
         Mode::Territory => 0,
     };
     Rules {
         mode,
-        length_advantage: true,
+        length_advantage: mode != Mode::Survival,
         food_initial: initial,
-        food_minimum: initial / 2,
-        food_maximum: initial + usize::from(initial > 0) * 5,
-        food_period: 8,
-        energy: (mode == Mode::Survival).then_some(100),
-        respawn_delay: (mode == Mode::FoodHunt).then_some(5),
+        food_minimum: if mode == Mode::Survival {
+            initial
+        } else {
+            initial / 2
+        },
+        food_maximum: if mode == Mode::Survival {
+            initial
+        } else {
+            initial + usize::from(initial > 0) * 5
+        },
+        food_period: if mode == Mode::Survival { 0 } else { 8 },
+        energy: None,
+        respawn_delay: None,
         food_goal: None,
     }
 }
@@ -534,12 +601,20 @@ fn competition_level(base: &LevelDraft, players: usize, mode: Mode) -> LevelDraf
         30 => (36, 30, &[3, 9, 15, 20, 26, 32], &[3, 9, 14, 20, 26]),
         _ => unreachable!("в каталоге только фиксированные вместимости"),
     };
+    let (dx, dy) = if mode == Mode::Survival {
+        ((40 - i32::from(width)) / 2, (40 - i32::from(height)) / 2)
+    } else {
+        (0, 0)
+    };
     let starts = columns
         .iter()
         .enumerate()
         .flat_map(|(column, &x)| {
             rows.iter().map(move |&y| Start {
-                cell: Point { x, y },
+                cell: Point {
+                    x: x + dx,
+                    y: y + dy,
+                },
                 direction: if column < columns.len() / 2 {
                     Heading::Right
                 } else {
@@ -552,7 +627,16 @@ fn competition_level(base: &LevelDraft, players: usize, mode: Mode) -> LevelDraf
     let obstacles = if players == 4 {
         match mode {
             Mode::FoodHunt => vec![],
-            Mode::Survival => vec![Point { x: 8, y: 4 }, Point { x: 9, y: 7 }],
+            Mode::Survival => vec![
+                Point {
+                    x: 8 + dx,
+                    y: 4 + dy,
+                },
+                Point {
+                    x: 9 + dx,
+                    y: 7 + dy,
+                },
+            ],
             Mode::Territory => vec![
                 Point { x: 7, y: 4 },
                 Point { x: 10, y: 7 },
@@ -567,7 +651,7 @@ fn competition_level(base: &LevelDraft, players: usize, mode: Mode) -> LevelDraf
     LevelDraft {
         title: format!("{} · до {} участников", rules.title(), players),
         description: format!(
-            "{} Для непрерывного движения используй цикл.",
+            "{} Перед каждым раундом можно изменить алгоритм. На каждом тике он заново выбирает поворот или движение вперёд.",
             rules.criterion()
         ),
         difficulty: Difficulty::Advanced,
@@ -576,11 +660,17 @@ fn competition_level(base: &LevelDraft, players: usize, mode: Mode) -> LevelDraf
         logic: true,
         starter: String::new(),
         writing_seconds: 120,
-        width,
-        height,
+        width: if mode == Mode::Survival { 40 } else { width },
+        height: if mode == Mode::Survival { 40 } else { height },
         players,
         length: 3,
-        max_steps: if mode == Mode::FoodHunt { 300 } else { 400 },
+        vision_size: default_vision_size(),
+        ticks_per_second: 4,
+        max_steps: match mode {
+            Mode::Survival => 500,
+            Mode::FoodHunt => 300,
+            Mode::Territory => 400,
+        },
         food_target: 0,
         refill_food: false,
         last_survivor: false,
@@ -623,6 +713,7 @@ pub(super) fn catalog() -> impl Iterator<Item = (&'static str, LevelDraft)> {
 pub(super) fn templates() -> Vec<LevelDraft> {
     catalog()
         .chain(competition_catalog())
+        .filter(|(_, level)| level.is_public_template())
         .map(|(_, level)| level)
         .collect()
 }
@@ -631,13 +722,15 @@ fn lesson_levels() -> Vec<LevelDraft> {
     let p = |x, y| Point { x, y };
     let base = LevelDraft {
         title: "Первые шаги".into(),
-        description: "Доведи змейку до цели четырьмя командами вправо.".into(),
+        description: "Сохраняй курс: одна и та же программа запускается с начала каждый тик."
+            .into(),
         difficulty: Difficulty::Beginner,
         loops: false,
         conditions: false,
         logic: false,
-        starter: "вправо\nвправо\nвправо\nвправо".into(),
+        starter: "вперед".into(),
         writing_seconds: 120,
+        vision_size: default_vision_size(),
         width: 10,
         height: 7,
         players: 1,
@@ -657,61 +750,46 @@ fn lesson_levels() -> Vec<LevelDraft> {
             direction: Heading::Right,
         }],
     };
+    // Walls border the actual path; the solution reacts to local geometry, not a tick counter.
+    let corridor = |title: &str, description: &str, path: &[(i32, i32)], difficulty| {
+        let mut obstacles = Vec::new();
+        for &(x, y) in path {
+            for (dx, dy) in [(0, 1), (1, 0), (0, -1), (-1, 0)] {
+                let (xx, yy) = (x + dx, y + dy);
+                if (0..10).contains(&xx)
+                    && (0..7).contains(&yy)
+                    && !path.contains(&(xx, yy))
+                    && !obstacles.contains(&p(xx, yy))
+                {
+                    obstacles.push(p(xx, yy));
+                }
+            }
+        }
+        let &(x, y) = path.last().unwrap();
+        LevelDraft { title:title.into(), description:description.into(), difficulty, conditions:true,
+            obstacles, max_steps:(path.len()-2) as u64, objective:Objective::Reach {cell:p(x,y)},
+            starter:"если клетка(0, 1) = свободно\n    вперед\nиначе если клетка(-1, 0) = свободно\n    налево\nиначе\n    направо\nконец".into(), ..base.clone() }
+    };
     vec![
         base.clone(),
-        LevelDraft { title: "Дорога к цели".into(), description: "Доберись до цели за стенкой. Найди короткий маршрут, например, обойди стену сверху.".into(),
-            obstacles: vec![p(4,2), p(4,3), p(4,4)], objective: Objective::Reach { cell: p(6,2) },
-            starter: "вправо\nвправо\nвверх\nвправо\nвправо\nвправо\nвниз".into(), ..base.clone() },
-        LevelDraft { title: "Лестница".into(), description: "Пройди по ступенькам до цели. Найди повторяющийся блок из двух ходов и запиши его одним циклом.".into(),
-            difficulty: Difficulty::Intermediate, loops: true, max_steps: 6,
-            obstacles: vec![p(1,3), p(3,2), p(2,4), p(4,3), p(3,5)],
-            objective: Objective::Reach { cell: p(4,5) },
-            starter: "повторить 3 раз\n    вправо\n    вниз\nконец".into(), ..base.clone() },
-        LevelDraft { title: "Лабиринт".into(), description: "Иди вправо, пока там свободно. Перед перегородкой найди путь сверху.".into(),
-            difficulty: Difficulty::Advanced, loops: true, conditions: true, logic: true,
-            obstacles: vec![p(4,2), p(4,3), p(4,4), p(4,5), p(5,4), p(6,4)],
-            objective: Objective::Reach { cell: p(8,1) },
-            starter: "пока справа свободно\n    вправо\nконец\nвверх\nпока справа свободно\n    вправо\nконец".into(), ..base.clone() },
-        LevelDraft { title: "Охота за едой".into(), description: "Собери все четыре ягоды не более чем за восемь шагов. Сначала ищи ягоду справа, но не пропускай ягоду снизу ради пустой клетки справа. Объедини проверки логическими операторами.".into(),
-            difficulty: Difficulty::Advanced, loops: true, conditions: true, logic: true,
-            food: vec![p(2,2), p(2,3), p(3,3), p(3,4)], obstacles: vec![p(3,2), p(2,4)],
-            max_steps: 8, objective: Objective::Food { count: 4 },
-            starter: "повторять всегда\n    если справа еда или справа свободно и не снизу еда\n        вправо\n    иначе\n        вниз\n    конец\nконец".into(), ..base.clone() },
-        LevelDraft { title: "Королевская битва".into(), description: "Две змейки стартуют зеркально. Собирай ягоды и избегай встречных столкновений.".into(),
-            difficulty: Difficulty::Advanced, loops: true, conditions: true, logic: true,
-            players: 2, last_survivor: true, objective: Objective::Score, food: vec![p(2,2), p(7,2)],
-            starts: vec![Start { cell: p(1,2), direction: Heading::Right }, Start { cell: p(8,2), direction: Heading::Left }],
-            starter: "повторять всегда\n    если справа еда\n        вправо\n    иначе если слева еда\n        влево\n    иначе если снизу свободно\n        вниз\n    иначе\n        вверх\n    конец\nконец".into(), ..base.clone() },
-        LevelDraft {
-            title: "Нижний обход".into(),
-            description: "Дойди до цели, обойдя стену снизу. Перед первым поворотом посчитай клетки до преграды.".into(),
-            obstacles: vec![p(4,0), p(4,1), p(4,2)],
-            objective: Objective::Reach { cell: p(6,2) },
-            starter: "вправо\nвправо\nвниз\nвправо\nвправо\nвправо\nвверх".into(),
-            ..base.clone()
-        },
-        LevelDraft {
-            title: "Два поворота".into(),
-            description: "Пройди по коридору вправо, вниз и снова вправо. Для каждого прямого участка используй свой цикл.".into(),
-            difficulty: Difficulty::Intermediate, loops: true,
-            obstacles: vec![p(4,2), p(4,3), p(4,4)],
-            objective: Objective::Reach { cell: p(8,5) },
-            starter: "повторить 2 раз\n    вправо\nконец\nповторить 3 раз\n    вниз\nконец\nповторить 5 раз\n    вправо\nконец".into(),
-            ..base.clone()
-        },
-        LevelDraft {
-            title: "Три ягоды за углом".into(),
-            description: "Собери три ягоды. Если справа свободно (пусто или есть ягода), двигайся вправо. У перегородки проверь путь вниз.".into(),
-            difficulty: Difficulty::Advanced, loops: true, conditions: true, logic: true,
-            obstacles: vec![p(4,1), p(4,2), p(4,3)],
-            food: vec![p(2,2), p(3,3), p(3,4)],
-            objective: Objective::Food { count: 3 },
-            starter: "повторять всегда\n    если справа свободно\n        вправо\n    иначе если снизу свободно\n        вниз\n    иначе\n        вверх\n    конец\nконец".into(),
-            ..base.clone()
-        },
-        parallel_lanes(&base, "Четыре дорожки", 4, 1),
-        parallel_lanes(&base, "Ягодная эстафета", 8, 2),
-        parallel_lanes(&base, "Школьный турнир", 10, 3),
+        corridor("Дорога к цели","Обойди стену сверху. Проверь клетку впереди и поверни только тогда, когда проход закрыт.", &[(0,2),(1,2),(2,2),(3,2),(3,1),(4,1),(5,1),(6,1),(6,2)], Difficulty::Beginner),
+        corridor("Лестница","Пройди ступеньки. После каждого поворота левая и правая сторона определяются заново.", &[(0,2),(1,2),(2,2),(2,3),(3,3),(3,4),(4,4),(4,5)], Difficulty::Intermediate),
+        corridor("Лабиринт","Пройди три изгиба узкого коридора: если впереди стена, сравни доступные боковые клетки.", &[(0,2),(1,2),(2,2),(3,2),(3,1),(4,1),(5,1),(6,1),(6,2),(6,3),(7,3),(8,3)], Difficulty::Advanced),
+        LevelDraft { title:"Охота за едой".into(), description:"Собери четыре яблока за восемь шагов. Сравни смещения всех видимых яблок: цель выбирает твой код.".into(),
+            difficulty:Difficulty::Advanced, conditions:true, loops:true, logic:true,
+            food:vec![p(2,2),p(2,3),p(3,3),p(3,4)], obstacles:vec![p(3,2),p(2,4)],
+            max_steps:8, objective:Objective::Food {count:4},
+            starter:"минимум = 999\nцель = 0\nдля каждого плод из еда\n    d = модуль(плод.x) + модуль(плод.y)\n    если d < минимум\n        минимум = d\n        цель = плод.x\n    конец\nконец\nесли цель > 0\n    направо\nиначе если цель < 0\n    налево\nконец\nвперед".into(), ..base.clone() },
+        LevelDraft {title:"Королевская битва".into(), description:"Две змейки стартуют зеркально. Собирай яблоки и избегай встречных столкновений.".into(),
+            difficulty:Difficulty::Advanced, loops:true, conditions:true, logic:true,players:2,last_survivor:true,
+            objective:Objective::Score, food:vec![p(2,2),p(7,2)],starts:vec![Start{cell:p(1,2),direction:Heading::Right},Start{cell:p(8,2),direction:Heading::Left}],starter:String::new(),..base.clone()},
+        corridor("Нижний обход","Поверни от стены к нижнему проходу и вернись к цели.", &[(0,2),(1,2),(2,2),(3,2),(3,3),(4,3),(5,3),(6,3),(6,2)], Difficulty::Beginner),
+        corridor("Два поворота","Пройди два поворота одним условием, которое снова выполняется перед каждым ходом.", &[(0,2),(1,2),(2,2),(3,2),(3,3),(3,4),(3,5),(4,5),(5,5),(6,5),(7,5),(8,5)], Difficulty::Intermediate),
+        LevelDraft { title:"Три ягоды за углом".into(), description:"Собери три яблока. Увидев сбоку яблоко, поверни к нему; иначе проверяй путь впереди.".into(),
+            difficulty:Difficulty::Advanced,conditions:true,logic:true,loops:true, obstacles:vec![p(4,1),p(4,2),p(4,3)],
+            food:vec![p(2,2),p(3,3),p(3,4)], objective:Objective::Food {count:3},
+            starter:"если клетка(1, 0) = яблоко\n    направо\nиначе если клетка(-1, 0) = яблоко\n    налево\nконец\nвперед".into(),..base.clone()},
+        parallel_lanes(&base,"Четыре дорожки",4,1), parallel_lanes(&base,"Ягодная эстафета",8,2), parallel_lanes(&base,"Школьный турнир",10,3),
     ]
 }
 
@@ -738,7 +816,7 @@ fn parallel_lanes(base: &LevelDraft, title: &str, rows: i32, columns: i32) -> Le
         width: width as u16, height: height as u16, players: starts.len(),
         starts, food,
         objective: Objective::Score, max_steps: 6,
-        starter: "повторить 6 раз\n    вправо\nконец".into(),
+        starter: "вперед".into(),
         ..base.clone()
     }
 }
@@ -784,7 +862,7 @@ fn demo_levels(mut level: LevelDraft) -> Vec<LevelDraft> {
     ];
     let mut second = level.clone();
     second.title = "Демо · Повтори маршрут".into();
-    second.description = "Запиши прямые участки циклами. Выбирай маршрут по своему старту.".into();
+    second.description = "Вычисляй решение по видимым клеткам на каждом тике.".into();
     second.difficulty = Difficulty::Intermediate;
     second.loops = true;
     second.seed = 73;
@@ -809,142 +887,159 @@ fn demo_levels(mut level: LevelDraft) -> Vec<LevelDraft> {
 mod catalog_tests {
     use super::*;
     use arena_core::{MatchState, SnakeStatus};
-    use snake_dsl::step_arena;
+    use snake_dsl::step_arena_with_vision;
     use std::collections::{BTreeMap, BTreeSet};
 
     const STRATEGIES: [&str; 3] = [
-        "повторять всегда\nесли справа свободно\nвправо\nиначе если снизу свободно\nвниз\nиначе если слева свободно\nвлево\nиначе\nвверх\nконец\nконец",
-        "повторять всегда\nесли сверху свободно\nвверх\nиначе если слева свободно\nвлево\nиначе если снизу свободно\nвниз\nиначе\nвправо\nконец\nконец",
-        include_str!("../../../../bots/demo/03-food.snake"),
+        "если клетка(0, 1) = стена\nнаправо\nконец\nвперед",
+        "если клетка(0, 1) = стена\nналево\nконец\nвперед",
+        "вперед",
     ];
 
     #[test]
-    fn competitive_catalog_has_all_capacities_and_modes() {
-        let levels: Vec<_> = competition_catalog().collect();
-        assert_eq!(levels.len(), 15);
+    fn public_competitive_catalog_has_all_capacities() {
+        let levels: Vec<_> = competition_catalog()
+            .filter(|(_, level)| level.is_public_template())
+            .collect();
+        assert_eq!(levels.len(), 5);
+        for (_, level) in &levels {
+            assert_eq!(
+                (
+                    level.width,
+                    level.height,
+                    level.length,
+                    level.max_steps,
+                    level.ticks_per_second,
+                    level.vision_size
+                ),
+                (40, 40, 3, 500, 4, 11)
+            );
+            let rules = level.rules().unwrap();
+            assert_eq!(
+                (
+                    rules.food.initial,
+                    rules.food.minimum,
+                    rules.food.maximum,
+                    rules.food.period
+                ),
+                (10, 10, 10, 0)
+            );
+            assert!(!rules.length_advantage);
+        }
         assert_eq!(
             levels
                 .iter()
                 .map(|(key, _)| *key)
                 .collect::<HashSet<_>>()
                 .len(),
-            15
+            5
         );
         for players in [2, 4, 8, 16, 30] {
-            for mode in MODES {
-                let matching = levels
-                    .iter()
-                    .filter(|(_, level)| {
-                        level.players == players
-                            && level.competition.is_some_and(|rules| rules.mode == mode)
-                    })
-                    .count();
-                assert_eq!(matching, 1, "{players} участ.; {mode:?}");
-            }
+            let matching = levels
+                .iter()
+                .filter(|(_, level)| level.players == players && level.is_survival())
+                .count();
+            assert_eq!(matching, 1, "{players} участ.");
         }
     }
 
     #[test]
-    fn every_competition_geometry_runs_all_three_modes_with_diverse_dsl() {
-        for (key, mut level) in competition_catalog() {
-            for mode in MODES {
-                level.competition = Some(rules_for(mode));
-                let seed = u64::from(level.seed);
-                let mut config = level
-                    .config()
-                    .unwrap_or_else(|error| panic!("{key} {mode:?}: {error}"));
-                let occupied: BTreeSet<_> = config
-                    .starting_snakes
+    fn every_public_competition_geometry_runs_with_diverse_dsl() {
+        for (key, level) in competition_catalog().filter(|(_, level)| level.is_survival()) {
+            let mode = Mode::Survival;
+            let seed = u64::from(level.seed);
+            let mut config = level
+                .config()
+                .unwrap_or_else(|error| panic!("{key} {mode:?}: {error}"));
+            let occupied: BTreeSet<_> = config
+                .starting_snakes
+                .iter()
+                .flat_map(|snake| snake.segments.iter().copied())
+                .collect();
+            assert_eq!(occupied.len(), level.players * level.length, "{key}");
+            assert!(
+                occupied.iter().all(|cell| !config.obstacles.contains(cell)),
+                "{key}"
+            );
+            shuffled_starts(&mut config, seed);
+            let mut arena = level.arena(config, seed).unwrap();
+            let snapshot = arena.snapshot();
+            assert_eq!(snapshot.snakes.len(), level.players);
+            assert_eq!(
+                snapshot.food.len(),
+                rules_for(mode).food_initial,
+                "{key} {mode:?}"
+            );
+            assert!(
+                snapshot
+                    .food
                     .iter()
-                    .flat_map(|snake| snake.segments.iter().copied())
-                    .collect();
-                assert_eq!(occupied.len(), level.players * level.length, "{key}");
-                assert!(
-                    occupied.iter().all(|cell| !config.obstacles.contains(cell)),
-                    "{key}"
-                );
-                shuffled_starts(&mut config, seed);
-                let mut arena = level.arena(config, seed).unwrap();
-                let snapshot = arena.snapshot();
-                assert_eq!(snapshot.snakes.len(), level.players);
-                assert_eq!(
-                    snapshot.food.len(),
-                    rules_for(mode).food_initial,
-                    "{key} {mode:?}"
-                );
-                assert!(
-                    snapshot
-                        .food
-                        .iter()
-                        .all(|food| !occupied.contains(&food.position)
-                            && !snapshot.obstacles.contains(&food.position))
-                );
-                arena.start().unwrap();
-                let mut bots: BTreeMap<_, _> = snapshot
+                    .all(|food| !occupied.contains(&food.position)
+                        && !snapshot.obstacles.contains(&food.position))
+            );
+            arena.start().unwrap();
+            let mut bots: BTreeMap<_, _> = snapshot
+                .snakes
+                .iter()
+                .enumerate()
+                .map(|(i, snake)| {
+                    let source = STRATEGIES[i % STRATEGIES.len()];
+                    (
+                        snake.id,
+                        Program::prepare(source, level.features(), Limits::default())
+                            .unwrap()
+                            .instantiate(),
+                    )
+                })
+                .collect();
+            let first = step_arena_with_vision(&mut arena, &mut bots, level.vision_size).unwrap();
+            assert!(first.failures.is_empty(), "{key} {mode:?}");
+            assert_eq!(first.step.moved.len(), level.players, "{key} {mode:?}");
+            assert!(
+                arena
+                    .snapshot()
                     .snakes
                     .iter()
-                    .enumerate()
-                    .map(|(i, snake)| {
-                        // Первый ход совпадает с безопасным начальным направлением, затем стратегии различны.
-                        let direction = match snake.direction {
-                            Direction::Left => "влево",
-                            Direction::Right => "вправо",
-                            Direction::Up => "вверх",
-                            Direction::Down => "вниз",
-                        };
-                        let source = format!("{direction}\n{}", STRATEGIES[i % STRATEGIES.len()]);
-                        (
-                            snake.id,
-                            Program::prepare(&source, level.features(), Limits::default())
-                                .unwrap()
-                                .instantiate(),
-                        )
-                    })
-                    .collect();
-                let first = step_arena(&mut arena, &mut bots).unwrap();
-                assert!(first.failures.is_empty(), "{key} {mode:?}");
-                assert_eq!(first.step.moved.len(), level.players, "{key} {mode:?}");
+                    .all(|snake| snake.status == SnakeStatus::Alive)
+            );
+            while arena.state() != MatchState::Finished {
+                let report =
+                    step_arena_with_vision(&mut arena, &mut bots, level.vision_size).unwrap();
                 assert!(
-                    arena
-                        .snapshot()
-                        .snakes
-                        .iter()
-                        .all(|snake| snake.status == SnakeStatus::Alive)
+                    report.failures.is_empty(),
+                    "{key} {mode:?}: {:?}",
+                    report.failures
                 );
-                while arena.state() != MatchState::Finished {
-                    let report = step_arena(&mut arena, &mut bots).unwrap();
-                    assert!(
-                        report.failures.is_empty(),
-                        "{key} {mode:?}: {:?}",
-                        report.failures
-                    );
-                    assert!(arena.logical_step() <= level.max_steps, "{key} {mode:?}");
-                }
-                assert_eq!(
-                    arena.snapshot().result.unwrap().final_standings.len(),
-                    level.players,
-                    "{key} {mode:?}"
-                );
+                assert!(arena.logical_step() <= level.max_steps, "{key} {mode:?}");
             }
+            assert_eq!(
+                arena.snapshot().result.unwrap().final_standings.len(),
+                level.players,
+                "{key} {mode:?}"
+            );
         }
     }
 
     #[test]
     fn competitive_map_requires_two_starts_and_ignores_irrelevant_rules() {
         let first = lesson_levels().remove(0);
-        let mut level = competition_level(&first, 2, Mode::Territory);
+        let mut level = competition_level(&first, 2, Mode::Survival);
         level.players = 1;
         level.starts.truncate(1);
         assert!(level.config().is_err());
         assert!(first.config().is_ok());
-        let mut level = competition_level(&first, 2, Mode::Territory);
-        let mut rules = rules_for(Mode::FoodHunt);
-        rules.mode = Mode::Territory;
+        let mut level = competition_level(&first, 2, Mode::Survival);
+        let mut rules = rules_for(Mode::Survival);
         rules.energy = Some(50);
         rules.food_goal = Some(5);
         level.competition = Some(rules);
+        let level = level.canonical();
         let normalized = level.rules().unwrap();
-        assert_eq!(normalized.food.maximum, 0);
+        assert_eq!(normalized.food.initial, 10);
+        assert_eq!(normalized.food.minimum, 10);
+        assert_eq!(normalized.food.maximum, 10);
+        assert_eq!(normalized.food.period, 0);
+        assert!(!normalized.length_advantage);
         assert_eq!(normalized.energy, None);
         assert_eq!(normalized.respawn_delay, None);
         assert_eq!(normalized.food_goal, None);

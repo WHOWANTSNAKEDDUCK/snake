@@ -77,6 +77,21 @@ impl Live {
     }
 }
 
+/// При обновлении старой БД сохраняем уже принятые и рабочие версии даже
+/// в открытом не первом раунде. Срок и номер раунда при этом не меняются.
+pub(super) fn restore_legacy_writing(tx: &rusqlite::Transaction<'_>) -> Result<()> {
+    let events = tx
+        .prepare(
+            "SELECT competition_id,ordinal FROM live_events WHERE phase='writing' AND ordinal>0",
+        )?
+        .query_map([], |row| Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?)))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    for (id, ordinal) in events {
+        db::seed_round_drafts(tx, id, ordinal)?;
+    }
+    Ok(())
+}
+
 pub(super) fn admin_routes() -> Router<Arc<AdminStore>> {
     Router::new()
         .merge(history::routes())
@@ -131,7 +146,9 @@ pub(crate) fn router(state: Arc<AdminStore>) -> Router {
         .route("/{id}/display/ws", get(display_ws))
         .nest(
             "/practice",
-            training::session_routes(state.live.practice.clone()),
+            training::session_routes(state.live.practice.clone()).route_layer(
+                axum::middleware::from_fn_with_state(state.clone(), authorize_practice_session),
+            ),
         )
         .layer(DefaultBodyLimit::max(100 * 1024))
         .layer(axum::middleware::map_response(
@@ -143,6 +160,69 @@ pub(crate) fn router(state: Arc<AdminStore>) -> Router {
             },
         ))
         .with_state(state)
+}
+
+async fn authorize_practice_session(
+    State(state): State<Arc<AdminStore>>,
+    Path(id): Path<String>,
+    request: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> Result<Response> {
+    let Some(capability) = token(request.headers()) else {
+        return Err(participant_required());
+    };
+    if request.method() != axum::http::Method::GET {
+        if request
+            .headers()
+            .get("x-arena-participant")
+            .is_none_or(|value| value != "1")
+        {
+            return Err(Error(
+                StatusCode::FORBIDDEN,
+                "Запрос должен исходить из рабочего места участника.".into(),
+            ));
+        }
+        let mut writes = state.live.writes.lock().map_err(|_| Error::unavailable())?;
+        if writes.0.elapsed() >= Duration::from_secs(1) {
+            *writes = (Instant::now(), 0);
+        }
+        if writes.1 >= 150 {
+            return Err(Error(
+                StatusCode::TOO_MANY_REQUESTS,
+                "Слишком много запросов. Повтори через секунду.".into(),
+            ));
+        }
+        writes.1 += 1;
+    }
+    let cleanup = request.method() == axum::http::Method::DELETE;
+    let owner = match state.live.practice.owner(&id) {
+        Ok(owner) if owner.token == capability => owner,
+        // Missing and foreign IDs intentionally have identical, harmless DELETE replies.
+        _ if cleanup => return Ok(StatusCode::NO_CONTENT.into_response()),
+        _ => return Err(Error::missing("Тренировка не найдена.")),
+    };
+    if cleanup {
+        return Ok(next.run(request).await);
+    }
+    state
+        .database(move |conn| {
+            db::member(conn, owner.competition, Some(owner.token))?
+                .ok_or_else(participant_required)?;
+            let event = db::event(conn, owner.competition)?;
+            if event.phase != "writing"
+                || event.ordinal != owner.ordinal
+                || event
+                    .deadline_ms
+                    .is_some_and(|deadline| deadline <= db::now())
+            {
+                return Err(Error::conflict(
+                    "Приём решений закрыт, тренировка завершена.",
+                ));
+            }
+            Ok(())
+        })
+        .await?;
+    Ok(next.run(request).await)
 }
 
 pub(super) async fn run(state: Arc<AdminStore>) {
@@ -259,7 +339,7 @@ async fn source(
             if !belongs {
                 return Err(Error::missing("Участник не найден."));
             }
-            db::draft(conn, id, e.ordinal, who)
+            db::displayed_draft(conn, &e, who)
         })
         .await
         .map(Json)
@@ -300,9 +380,10 @@ async fn snapshot(state: &Arc<AdminStore>, id: i64, role: Role) -> Result<serde_
                 roster.players.clone()
             } else {
             let online=service.live.presence.lock().map_err(|_|Error::unavailable())?;
-            let mut query=conn.prepare("SELECT c.id,c.name,COALESCE(d.ready,0),COALESCE(f.status,CASE
-                WHEN d.ready=1 THEN 'ready' WHEN d.check_error IS NOT NULL THEN 'invalid' WHEN d.revision IS NOT NULL THEN 'saved' ELSE 'empty' END),d.saved_ms
+            let mut query=conn.prepare("SELECT c.id,c.name,CASE WHEN f.status IS NULL THEN s.contestant_id IS NOT NULL ELSE f.status IN ('pending','eligible') END,COALESCE(f.status,CASE
+                WHEN s.contestant_id IS NOT NULL THEN 'ready' WHEN d.check_error IS NOT NULL THEN 'invalid' WHEN d.revision IS NOT NULL THEN 'saved' ELSE 'empty' END),d.saved_ms
                 FROM contestants c LEFT JOIN drafts d ON d.contestant_id=c.id AND d.ordinal=?2
+                LEFT JOIN submitted_programs s ON s.contestant_id=c.id AND s.competition_id=c.competition_id
                 LEFT JOIN frozen_programs f ON f.contestant_id=c.id AND f.ordinal=?2
                 WHERE c.competition_id=?1 AND c.excluded=0 ORDER BY c.id")?;
             let players=query.query_map(params![id,e.ordinal],|r|{
@@ -319,7 +400,7 @@ async fn snapshot(state: &Arc<AdminStore>, id: i64, role: Role) -> Result<serde_
         if !matches!(role,Role::Admin) && let Some(players)=participants.as_array_mut() {
             for player in players { player["saved_ms"]=serde_json::Value::Null; }
         }
-        let personal=me.map(|who|db::draft(conn,id,e.ordinal,who)).transpose()?;
+        let personal=me.map(|who|db::displayed_draft(conn,&e,who)).transpose()?;
         let own_error=if let Some(who)=me{
             conn.query_row("SELECT error FROM frozen_programs WHERE contestant_id=?1 AND ordinal=?2",params![who,e.ordinal],
                 |r|r.get::<_,Option<String>>(0)).optional()?.flatten()
@@ -330,7 +411,8 @@ async fn snapshot(state: &Arc<AdminStore>, id: i64, role: Role) -> Result<serde_
         }else{None};
         let round=if e.ordinal>=0 {
             let (level,seconds)=db::level(conn,&e)?;
-            Some(serde_json::json!({"title":level.title,"description":level.description,"seconds":seconds,"hz":level.ticks_per_second,"goal":level.goal(),"mode":level.mode_title(),"max_steps":level.max_steps}))
+            let level=if matches!(e.phase.as_str(),"results"|"finished"){level}else{level.canonical()};
+            Some(serde_json::json!({"title":level.title,"description":level.description,"vision_size":level.vision_size,"seconds":seconds,"hz":level.ticks_per_second,"goal":level.goal(),"mode":level.mode_title(),"max_steps":level.max_steps}))
         }else{None};
         let final_phase=matches!(e.phase.as_str(),"results"|"finished");
         let results=if final_phase{matches::rows(conn,&e)?}else{Vec::new()};
@@ -378,7 +460,10 @@ fn practice_map(
     {
         return Err(Error::conflict("Задание этого раунда закрыто."));
     }
-    let (level, _) = db::level(conn, &e)?;
+    let mut level = db::level(conn, &e)?.0.canonical().compatible_starter();
+    if !level.is_survival() {
+        return Err(Error::conflict("Доступен только режим «Выживание»."));
+    }
     let mut config = level.config().map_err(Error::invalid)?;
     let seed = u64::from(level.seed).wrapping_add(e.ordinal as u64);
     levels::shuffled_starts(&mut config, seed);
@@ -396,7 +481,13 @@ fn practice_map(
     start.name = "Твоя змейка".into();
     config.starting_snakes = vec![start];
     config.end_when_one_snake_remains = false;
-    let features = level.features();
+    let features = db::common_features(conn, id)?;
+    if !level.starter.is_empty()
+        && Program::check(&level.starter, features, Limits::default()).is_err()
+    {
+        level.starter.clear();
+    }
+    let vision_size = level.vision_size;
     let rules = level.rules();
     Ok((
         e,
@@ -405,6 +496,7 @@ fn practice_map(
             config,
             seed,
             features,
+            vision_size,
             rules,
             opponents: false,
         },
@@ -426,7 +518,7 @@ async fn work(
     };
     Ok(Json(serde_json::json!({"id":format!("contest-{id}-{}",event.ordinal),"title":level.title,"difficulty":level.difficulty_label(),
         "description":level.description,"criterion":level.criterion(),"max_steps":level.max_steps,"starter":level.starter,
-        "goal":level.goal(),"commands":training::commands(level.features()),"ticks_per_second":level.ticks_per_second,
+        "goal":level.goal(),"vision_size":level.vision_size,"commands":training::commands(scenario.features),"ticks_per_second":level.ticks_per_second,
         "score_mode":scenario.config.training_objective.is_none(),"board":crate::arena_view(&arena)})).into_response())
 }
 
@@ -464,10 +556,32 @@ async fn practice(
 ) -> Result<Response> {
     let data = super::body(data)?;
     let capability = token(&headers);
+    let sessions = state.live.practice.clone();
     let (_, _, scenario) = state
-        .database(move |conn| practice_map(conn, id, capability, Some(data.ordinal)))
+        .database(move |conn| {
+            let map=practice_map(conn,id,capability,Some(data.ordinal))?;
+            // Database lock remains held only for the bounded ownership check
+            // and pruning, never for compilation or execution of the DSL.
+            let active=conn.prepare("SELECT c.competition_id,e.ordinal,c.token FROM contestants c
+                JOIN live_events e ON e.competition_id=c.competition_id
+                WHERE c.excluded=0 AND e.phase='writing' AND (e.deadline_ms IS NULL OR e.deadline_ms>?1)")?
+                .query_map([db::now()],|row|Ok((row.get::<_,i64>(0)?,row.get::<_,i64>(1)?,row.get::<_,String>(2)?)))?
+                .collect::<rusqlite::Result<Vec<_>>>()?
+                .into_iter().filter_map(|(competition,ordinal,token)|Uuid::parse_str(&token).ok().map(|token|training::PracticeOwner {competition,ordinal,token}))
+                .collect::<std::collections::BTreeSet<_>>();
+            sessions.prune_stale_practice(&active).map_err(|_|Error::unavailable())?;
+            Ok(map)
+        })
         .await?;
-    Ok(training::create_session(&state.live.practice, scenario, &data.source).into_response())
+    let owner = training::PracticeOwner {
+        competition: id,
+        ordinal: data.ordinal,
+        token: capability.ok_or_else(participant_required)?,
+    };
+    Ok(
+        training::create_owned_session(&state.live.practice, scenario, &data.source, Some(owner))
+            .into_response(),
+    )
 }
 
 async fn admin_ws(

@@ -198,16 +198,16 @@ impl Arena {
         seed: u64,
         mut rules: CompetitionRules,
     ) -> Result<Self, ConfigError> {
-        if rules.mode != CompetitionMode::FoodHunt {
-            rules.respawn_delay = None;
-            rules.food_goal = None;
-        }
-        if rules.mode != CompetitionMode::Survival {
-            rules.energy = None;
-        }
-        if rules.mode == CompetitionMode::Territory {
-            config.initial_food.clear();
-        }
+        // Legacy mode tags may still occur in archived maps. Every new match
+        // uses the same survival rules.
+        rules.mode = CompetitionMode::Survival;
+        rules.length_advantage = false;
+        rules.food.minimum = rules.food.initial;
+        rules.food.maximum = rules.food.initial;
+        rules.food.period = 0;
+        rules.respawn_delay = None;
+        rules.food_goal = None;
+        rules.energy = None;
         config.auto_spawn_food = false;
         config.training_objective = None;
         Self::create(config, seed, Some(rules))
@@ -237,7 +237,7 @@ impl Arena {
             snakes.push(snake);
         }
         let next_snake_id = snakes.len() as u32 + 1;
-        let fixed_food: Vec<_> = config
+        let mut fixed_food: Vec<_> = config
             .initial_food
             .iter()
             .copied()
@@ -246,6 +246,10 @@ impl Arena {
                 kind: FoodKind::Normal,
             })
             .collect();
+        if let Some(rules) = rules {
+            fixed_food.sort_by_key(|food| food.position);
+            fixed_food.truncate(rules.food.initial);
+        }
         let mut arena = Self {
             config,
             rules,
@@ -458,7 +462,7 @@ impl Arena {
                 .snake_by_id(*id)
                 .expect("active ID was collected from this arena");
             let requested = submitted.get(id).copied().unwrap_or(snake.direction);
-            let direction = if snake.len() > 1 && requested == snake.direction.opposite() {
+            let direction = if requested == snake.direction.opposite() {
                 snake.direction
             } else {
                 requested
@@ -481,6 +485,9 @@ impl Arena {
         self.mark_static_and_body_collisions(&moving_ids, &mut planned);
         self.mark_head_collisions(&moving_ids, &mut planned);
         self.mark_head_swaps(&moving_ids, &mut planned);
+        if self.rules.is_some() {
+            self.mark_nonvacating_tail_collisions(&moving_ids, &mut planned);
+        }
 
         // После проверки применяем результаты, начисляем очки и формируем события шага.
         let mut report = StepReport::default();
@@ -583,10 +590,11 @@ impl Arena {
         }
         self.logical_step = self.logical_step.saturating_add(1);
         if self.rules.is_some() {
+            // Refill immediately, even when this is the final tick of a match.
+            self.refill_food();
             self.update_match_end();
             if self.state != MatchState::Finished {
                 self.respawn_ready(&mut report);
-                self.refill_food();
             }
         }
         report.logical_step = self.logical_step;
@@ -675,7 +683,18 @@ impl Arena {
         } else {
             (self.accumulator.as_secs_f64() / interval.as_secs_f64()).clamp(0.0, 1.0) as f32
         };
-        let snakes = self.snakes.iter().map(SnakeSnapshot::from).collect();
+        let snakes = self
+            .snakes
+            .iter()
+            .map(|snake| {
+                let mut view = SnakeSnapshot::from(snake);
+                if self.rules.is_some() && snake.status != SnakeStatus::Alive {
+                    // Keep final length and statistics, but not occupied cells on the board.
+                    view.segments.clear();
+                }
+                view
+            })
+            .collect();
         let mut food = self.food.clone();
         food.sort_by_key(|item| item.position);
         ArenaSnapshot {
@@ -799,9 +818,9 @@ impl Arena {
                         .skip(skip)
                         .map(|&position| (position, snake.id)),
                 );
-            } else if self.retains_bodies()
-                || (self.rules.is_some() && snake.status == SnakeStatus::Alive)
-            {
+            } else if self.retains_bodies() {
+                // In the current mode, disqualified snakes have no planned move:
+                // they are excluded before collision resolution, not stationary bodies.
                 moving_bodies.extend(snake.segments.iter().map(|&position| (position, snake.id)));
             }
         }
@@ -818,6 +837,19 @@ impl Arena {
                 continue;
             }
             if let Some(&owner) = moving_bodies.get(&target) {
+                // In a competition, a mutual exchange of old head cells is resolved
+                // by the head-swap rule, not as ordinary contact with one body.
+                // All other contacts (including a third snake entering this head)
+                // remain body collisions.
+                if self.rules.is_some()
+                    && owner != *id
+                    && self.snake_by_id(owner).is_some_and(|s| s.head() == target)
+                    && self
+                        .snake_by_id(*id)
+                        .is_some_and(|s| planned.get(&owner).is_some_and(|m| m.target == s.head()))
+                {
+                    continue;
+                }
                 let death = if owner == *id {
                     DeathReason::OwnBody { position: target }
                 } else {
@@ -892,19 +924,20 @@ impl Arena {
                 if planned[left_id].target == right.head()
                     && planned[right_id].target == left.head()
                 {
-                    let movement = planned.get_mut(left_id).expect("plan exists");
-                    if self.rules.is_some() {
-                        movement.death = Some(DeathReason::HeadSwap { other: *right_id });
-                    } else {
-                        movement
+                    // Both comparisons use pre-step lengths. Do not clear any
+                    // independent death already set (e.g. a third head at the target).
+                    let advantage = self.rules.is_some_and(|rules| rules.length_advantage);
+                    if !advantage || left.len() <= right.len() {
+                        planned
+                            .get_mut(left_id)
+                            .expect("plan exists")
                             .death
                             .get_or_insert(DeathReason::HeadSwap { other: *right_id });
                     }
-                    let movement = planned.get_mut(right_id).expect("plan exists");
-                    if self.rules.is_some() {
-                        movement.death = Some(DeathReason::HeadSwap { other: *left_id });
-                    } else {
-                        movement
+                    if !advantage || right.len() <= left.len() {
+                        planned
+                            .get_mut(right_id)
+                            .expect("plan exists")
                             .death
                             .get_or_insert(DeathReason::HeadSwap { other: *left_id });
                     }
@@ -913,21 +946,47 @@ impl Arena {
         }
     }
 
+    // A tail assumed free during planning only vacates if its owner actually moves.
+    // Recompute until no newly failed snake can invalidate another move.
+    fn mark_nonvacating_tail_collisions(
+        &self,
+        moving_ids: &[SnakeId],
+        planned: &mut BTreeMap<SnakeId, PlannedMove>,
+    ) {
+        loop {
+            let stationary_tails: HashMap<_, _> = moving_ids
+                .iter()
+                .filter(|id| planned[id].death.is_some() && !planned[id].grows)
+                .filter_map(|id| {
+                    self.snake_by_id(*id)?
+                        .segments
+                        .back()
+                        .map(|&tail| (tail, *id))
+                })
+                .collect();
+            let failed: Vec<_> = moving_ids
+                .iter()
+                .filter(|id| planned[id].death.is_none())
+                .filter_map(|id| {
+                    let target = planned[id].target;
+                    stationary_tails
+                        .get(&target)
+                        .map(|&owner| (*id, target, owner))
+                })
+                .collect();
+            if failed.is_empty() {
+                break;
+            }
+            for (id, position, owner) in failed {
+                planned.get_mut(&id).expect("plan exists").death =
+                    Some(DeathReason::SnakeBody { position, owner });
+            }
+        }
+    }
+
     fn refill_food(&mut self) {
         let target = match self.rules {
-            Some(rules) if rules.mode == CompetitionMode::Territory => return,
-            Some(rules) if self.logical_step == 0 => rules.food.initial.min(rules.food.maximum),
-            Some(rules) => {
-                let minimum = rules.food.minimum.min(rules.food.maximum);
-                if rules.food.period > 0 && self.logical_step % rules.food.period == 0 {
-                    minimum
-                        .max(self.food.len())
-                        .saturating_add(1)
-                        .min(rules.food.maximum)
-                } else {
-                    minimum
-                }
-            }
+            Some(rules) => rules.food.initial,
             None if self.config.auto_spawn_food => self.config.food_count,
             None => return,
         };
@@ -1106,7 +1165,10 @@ impl Arena {
             let mut ranked = self
                 .snakes
                 .iter()
-                .filter(|snake| snake.death_reason() != Some(&DeathReason::BotFailure))
+                .filter(|snake| {
+                    snake.status == SnakeStatus::Alive
+                        && snake.death_reason() != Some(&DeathReason::BotFailure)
+                })
                 .map(|snake| (rules.ranking(snake), snake.id))
                 .collect::<Vec<_>>();
             ranked.sort_unstable_by_key(|(key, _)| std::cmp::Reverse(*key));

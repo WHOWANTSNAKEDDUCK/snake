@@ -11,17 +11,23 @@ export type CompetitionRules = {
   food_maximum: number; food_period: number; energy: number | null;
   respawn_delay: number | null; food_goal: number | null;
 };
-export const competitionModes = {
-  food_hunt: ["Охота за едой", "Побеждает тот, кто собрал больше еды."],
-  survival: ["Последний выживший", "Останься последней живой змейкой. Еда восстанавливает энергию."],
-  territory: ["Захват пространства", "Расти каждый ход. Тела выбывших змей остаются на поле."],
-} as const;
+export function legacyRules(rules?: CompetitionRules | null) {
+  return !!rules && (rules.mode !== "survival" || rules.energy !== null ||
+    rules.respawn_delay !== null || rules.food_goal !== null || rules.length_advantage ||
+    rules.food_initial !== rules.food_minimum || rules.food_initial !== rules.food_maximum || rules.food_period !== 0);
+}
+export function modeLabel(rules?: CompetitionRules | null) {
+  if (!rules) return "Учебная карта";
+  if (rules.mode === "food_hunt") return "Охота за едой · архивные правила";
+  if (rules.mode === "territory") return "Захват пространства · архивные правила";
+  return legacyRules(rules) ? "Выживание · архивные правила" : "Выживание";
+}
 
 export type Draft = {
   competition?: CompetitionRules | null;
   title: string; description: string; difficulty: "beginner" | "intermediate" | "advanced";
   loops: boolean; conditions: boolean; logic: boolean; starter: string; writing_seconds: number;
-  width: number; height: number; players: number; length: number; max_steps: number;
+  vision_size: number; width: number; height: number; players: number; length: number; max_steps: number;
   ticks_per_second: number; food_target: number; refill_food: boolean; seed: number;
   last_survivor: boolean; objective: Objective; obstacles: Point[]; food: Point[]; starts: Start[];
 };
@@ -34,25 +40,35 @@ export const headingLabels = { up: "Вверх", right: "Вправо", down: "�
 export const difficulties = { beginner: "Начальный", intermediate: "Средний", advanced: "Продвинутый" };
 export const statusLabels = { draft: "Черновик", ready: "Готово", archived: "Архив" };
 export const MAX_PLAYERS = 30;
-export const isCompetitionMap = (level: Draft) => !!level.competition &&
+export const isCompetitionMap = (level: Draft) => level.competition?.mode === "survival" &&
   Number.isInteger(level.players) && level.players >= 2 && level.players <= MAX_PLAYERS &&
   level.starts.length === level.players;
 
-export function defaultRules(mode: Mode, freeCells: number, placedFood = 0): CompetitionRules {
+export function defaultRules(freeCells: number, placedFood = 0): CompetitionRules {
   const capacity = Math.max(0, Math.min(100, freeCells));
-  const initial = mode === "territory" ? 0 : Math.min(capacity, Math.max(placedFood, mode === "food_hunt" ? 8 : 6));
-  return { mode, length_advantage: true, food_initial: initial, food_minimum: Math.floor(initial / 2),
-    food_maximum: mode === "territory" ? 0 : Math.min(capacity, initial + 4), food_period: mode === "territory" ? 0 : 8,
-    energy: mode === "survival" ? 100 : null, respawn_delay: mode === "food_hunt" ? 5 : null, food_goal: null };
+  const initial = Math.min(capacity, Math.max(placedFood, 10));
+  return { mode: "survival", length_advantage: false, food_initial: initial, food_minimum: initial,
+    food_maximum: initial, food_period: 0,
+    energy: null, respawn_delay: null, food_goal: null };
+}
+
+export function toSurvival(draft: Draft): Draft {
+  const existing = draft.competition;
+  const capacity = draft.width * draft.height - draft.obstacles.length - draft.players * draft.length;
+  const rules = defaultRules(capacity, draft.food.length);
+  const apples = existing && existing.mode === "survival"
+    ? Math.max(draft.food.length, Math.min(existing.food_initial, Math.min(capacity, 100))) : rules.food_initial;
+  return { ...draft, competition: { ...rules, food_initial: apples, food_minimum: apples, food_maximum: apples },
+    objective: { kind: "score" }, food_target: 0, refill_food: false, last_survivor: false };
 }
 
 export const blankLevel = (): Draft => ({
   title: "", description: "", difficulty: "beginner", loops: false, conditions: false, logic: false,
-  starter: "", writing_seconds: 120, width: 12, height: 10, players: 2, length: 2, max_steps: 100,
+  starter: "", vision_size: 11, writing_seconds: 120, width: 40, height: 40, players: 2, length: 3, max_steps: 500,
   ticks_per_second: 4, food_target: 0, refill_food: false, seed: 42, last_survivor: false,
-  competition: defaultRules("food_hunt", 116),
+  competition: defaultRules(1594),
   objective: { kind: "score" }, obstacles: [], food: [],
-  starts: [{ cell: { x: 2, y: 2 }, direction: "right" }, { cell: { x: 9, y: 7 }, direction: "left" }],
+  starts: [{ cell: { x: 8, y: 8 }, direction: "right" }, { cell: { x: 31, y: 31 }, direction: "left" }],
 });
 
 export const key = ({ x, y }: Point) => x + "," + y;
@@ -60,6 +76,18 @@ export const inside = (draft: Draft, { x, y }: Point) => x >= 0 && y >= 0 && x <
 export function body(start: Start, length: number) {
   const [dx, dy] = headingVectors[start.direction];
   return Array.from({ length }, (_, i) => ({ x: start.cell.x - dx * i, y: start.cell.y - dy * i }));
+}
+
+// При изменении размера ручная разметка сохраняется, а старты можно расставить заново отдельным действием.
+export function resizeMap(draft: Draft, width: number, height: number) {
+  if (![width, height].every(n => Number.isInteger(n) && n >= 4 && n <= 40))
+    return { issue: "Ширина и высота должны быть целыми числами от 4 до 40.", startsOutside: 0 };
+  const resized = { ...draft, width, height };
+  const goal = draft.objective.kind === "reach" ? draft.objective.cell : null;
+  if ([...draft.obstacles, ...draft.food, ...(goal ? [goal] : [])].some(p => !inside(resized, p)))
+    return { issue: "Размер не изменён: за границей оказались бы препятствия, яблоки или цель. Перемести или удали их вручную и попробуй снова.", startsOutside: 0 };
+  const startsOutside = draft.starts.filter(start => [...body(start, draft.length), firstCell(start)].some(p => !inside(resized, p))).length;
+  return { issue: "", startsOutside };
 }
 
 function firstCell(start: Start) {
@@ -70,6 +98,8 @@ function firstCell(start: Start) {
 export function mapIssue(draft: Draft): string {
   if (!Number.isInteger(draft.width) || !Number.isInteger(draft.height) ||
       draft.width < 4 || draft.width > 40 || draft.height < 4 || draft.height > 40) return "Размер поля должен быть от 4 до 40 клеток.";
+  if (!Number.isInteger(draft.vision_size) || draft.vision_size < 3 || draft.vision_size > 41 || draft.vision_size % 2 !== 1)
+    return "Сторона квадрата обзора должна быть нечётным целым числом от 3 до 41.";
   const minPlayers = draft.competition ? 2 : 1;
   if (!Number.isInteger(draft.players) || draft.players < minPlayers || draft.players > MAX_PLAYERS)
     return `Количество участников должно быть от ${minPlayers} до ${MAX_PLAYERS}.`;
@@ -98,15 +128,10 @@ export function mapIssue(draft: Draft): string {
   const validNumber = (value: number, min: number, max: number) => Number.isInteger(value) && value >= min && value <= max;
   if (!validNumber(draft.max_steps, 1, 5000) || !validNumber(draft.ticks_per_second, 1, 20) ||
       !validNumber(draft.writing_seconds, 10, 7200)) return "Проверь лимит шагов, скорость и время задания.";
-  if (rules && rules.mode !== "territory") {
-    if (!validNumber(rules.food_maximum, 0, Math.min(100, free)) ||
-        !validNumber(rules.food_initial, draft.food.length, rules.food_maximum) ||
-        !validNumber(rules.food_minimum, 0, rules.food_maximum) ||
-        !validNumber(rules.food_period, 0, 5000)) return "Проверь количество еды: минимум и старт не больше максимума, а максимум не больше свободных клеток.";
-    if (rules.mode === "survival" && rules.energy !== null && !validNumber(rules.energy, 1, 5000))
-      return "Энергия должна быть от 1 до 5000.";
-    if (rules.mode === "food_hunt" && ((rules.respawn_delay !== null && !validNumber(rules.respawn_delay, 1, 5000)) ||
-        (rules.food_goal !== null && !validNumber(rules.food_goal, 1, draft.max_steps)))) return "Проверь задержку возрождения и цель по еде.";
+  if (rules) {
+    if (legacyRules(rules)) return "Для новой карты доступны только правила выживания.";
+    if (!validNumber(rules.food_initial, draft.food.length, Math.min(100, free)))
+      return "Укажи общее количество яблок: не меньше размещённых на карте и не больше 100 или числа свободных клеток.";
   }
   if (goal && draft.starts.some(start => !reachesGoal(draft, start.cell, goal))) {
     return "От одного из стартов нет геометрического пути к цели за заданное число шагов.";
@@ -162,8 +187,8 @@ export function placeStarts(draft: Draft): Start[] {
   return starts;
 }
 
-export function adminRequest<T>(path: string, method = "GET", data?: unknown): Promise<T> {
-  return requestJson("/api/admin" + path, method, data, true);
+export function adminRequest<T>(path: string, method = "GET", data?: unknown, signal?: AbortSignal): Promise<T> {
+  return requestJson("/api/admin" + path, method, data, true, false, signal);
 }
 
 export function previewClient(level: Draft): TrainingClient {
@@ -171,8 +196,9 @@ export function previewClient(level: Draft): TrainingClient {
   return {
     check: (_id, source) => adminRequest<{ valid: true }>("/preview/check", "POST", { level, source }),
     create: (_id, source) => adminRequest<Session>("/preview/sessions", "POST", { level, source }),
-    current: id => adminRequest<Session>(sessionPath(id)),
-    step: id => adminRequest<Session>(sessionPath(id) + "/step", "POST"),
+    current: (id, signal) => adminRequest<Session>(sessionPath(id), "GET", undefined, signal),
+    step: (id, signal) => adminRequest<Session>(sessionPath(id) + "/step", "POST", undefined, signal),
+    codeStep: (id, signal) => adminRequest<Session>(sessionPath(id) + "/code-step", "POST", undefined, signal),
     restart: (id, source) => adminRequest<Session>(sessionPath(id) + "/restart", "POST", { source }),
     finish: id => adminRequest<void>(sessionPath(id), "DELETE"),
   };

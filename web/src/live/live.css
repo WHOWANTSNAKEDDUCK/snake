@@ -97,3 +97,17 @@
   .result-card .result-reason { grid-column: 1 / -1; padding-top: 6px; border-top: 1px solid var(--border); }
   .result-card .result-reason dd { font-weight: 500; }
 }
+
+.strategy-note { color: #274c3c; background: #eaf3ed; border-inline-start: 3px solid #347955; padding: 9px 13px; border-radius: 4px; line-height: 1.45; }
+.frozen-source { margin-block: 0.8rem; }
+.frozen-source summary { cursor: pointer; font-weight: 600; }
+.frozen-source pre { max-height: 25rem; overflow: auto; }
+
+.live-workspace-page .compact-strategy { margin: 0 0 6px; padding: 4px 10px; font-size: 12px; }
+.compact-strategy p { margin: 4px 0; }
+@media(min-width: 691px) {
+  .live-main.live-workspace-page { padding-top: 6px; }
+  .live-workspace-page .live-heading.live-writing { margin-bottom: 5px; gap: 8px; }
+  .live-writing .timer-block { padding: 5px 10px; }
+  .live-writing .competition-clock { font-size: 30px; }
+}

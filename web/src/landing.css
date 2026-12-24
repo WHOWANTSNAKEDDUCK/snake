@@ -84,8 +84,9 @@
 }
 @media (max-width: 719px) {
   .landing-shell { width: calc(100% - 36px); }
-  .landing-nav { min-height: 62px; }
-  .landing-nav nav { display: none; }
+  .landing-nav { min-height: 62px; gap: 7px; flex-wrap: wrap; }
+  .landing-nav nav { display: flex; gap: 0; font-size: 13px; }
+  .landing-nav nav a:not([href="/textbook"]) { display: none; }
   .landing-nav .landing-teacher-link { font-size: 13px; gap: 5px; }
   .landing-nav .brand { font-size: 17px; }
   .landing-nav .brand { gap: 6px; }
@@ -99,3 +100,12 @@
   .landing-educators { flex-direction: column; align-items: flex-start; gap: 24px; }
   .landing-mode-grid article { max-width: 430px; }
 }
+
+.landing-survival { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: center; gap: clamp(24px, 6vw, 88px); margin-top: 40px; }
+.landing-survival .landing-board { margin: 0; }
+.landing-rules { padding: 0; margin: 0; list-style: none; display: grid; gap: 20px; }
+.landing-rules li { display: flex; gap: 15px; border-bottom: 1px solid var(--landing-line); padding-bottom: 17px; }
+.landing-rules .landing-step-number { padding-top: 5px; }
+.landing-rules li:last-child { padding-bottom: 0; border: 0; }
+.landing-rules p { margin-top: 5px; max-width: none; }
+@media (max-width: 720px) { .landing-survival { grid-template-columns: 1fr; margin-top: 25px; } }

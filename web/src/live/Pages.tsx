@@ -5,9 +5,10 @@ import { ArrowRight, Maximize, Send } from "lucide-react";
 import { Brand } from "../Brand";
 import { ArenaCanvas, colorForSnake } from "../Canvas";
 import QRCode from "qrcode";
-import { MobileWorkspaceNav, Workspace } from "../Training";
+import { CompactDescription, MobileWorkspaceNav, Workspace } from "../Training";
 import { RequestError, type LevelDetail } from "../api";
-import { Clock, persona, phaseLabel, practiceClient, useLive, type Draft, type Snapshot } from "./model";
+import { Clock, persona, phaseLabel, practiceClient, useLive, canonicalResult, resultStatus, type Draft, type Snapshot } from "./model";
+import { draftRecovery, keepRoundDraft, readRoundDraft, roundDraftKey, type LocalRoundDraft } from "./localDraft";
 import "./live.css";
 
 export function Join({ initialCode = "" }: { initialCode?: string }) {
@@ -57,13 +58,13 @@ export function Participant({ id }: { id: string }) {
   const { snapshot, received, connected, error } = useLive(path + "/state", path + "/ws");
   const phase = snapshot?.event.phase;
   const name = snapshot?.participants.find(person => person.id === snapshot.me)?.name;
-  return <><header className="top"><div className="shell top-inner"><Brand /><span className="top-mode">{name ?? "Участник"}</span></div></header>
-    <main className={phase === "writing" || phase === "results" || phase === "finished" ? "shell live-main" : "shell live-main live-narrow"}>
+  return <><header className={"top" + (phase === "writing" ? " workspace-top" : "")}><div className="shell top-inner"><Brand /><span className="top-mode">{name ?? "Участник"}</span></div></header>
+    <main className={phase === "writing" ? "shell live-main live-workspace-page" : phase === "results" || phase === "finished" ? "shell live-main" : "shell live-main live-narrow"}>
       {!snapshot ? <div className="panel live-card" role="status">{error || "Подключаемся к соревнованию…"} {error && <a href="/join">Ввести код</a>}</div> : <>
         <div className={"live-heading" + (phase === "writing" ? " live-writing" : "")}>
-          <div><div className="breadcrumb">{snapshot.event.title}</div>
+          <div><div className="breadcrumb">{snapshot.event.title}{snapshot.round && " · Раунд " + (snapshot.event.ordinal + 1) + " из " + snapshot.event.round_count}</div>
             <h1>{phase === "writing" ? snapshot.round?.title : phaseLabel[snapshot.event.phase]}</h1>
-            <p>{phase === "writing" ? snapshot.round?.description : snapshot.event.description}</p></div>
+            {phase === "writing" ? <CompactDescription text={snapshot.round?.description} /> : <p>{snapshot.event.description}</p>}</div>
           {(phase === "writing" || phase === "countdown") && <div className="timer-block"><Clock snapshot={snapshot} received={received} />
             {snapshot.event.paused_ms !== null && <small>Таймер на паузе</small>}</div>}
         </div>
@@ -73,16 +74,27 @@ export function Participant({ id }: { id: string }) {
         </div>} />}
         {!connected && <p role="status" className="live-connection">Восстанавливаем соединение…</p>}
         {phase === "lobby" && <section className="panel live-card">
-          <h2>{name}, ты в зале ожидания</h2><p>Подключено {snapshot.participants.filter(person => person.connected).length} из {snapshot.event.players}. Преподаватель скоро начнёт раунд.</p>
+          <h2>{name}, ты в зале ожидания</h2><p>Подключено {snapshot.participants.filter(person => person.connected).length} из {snapshot.event.players}. Перед каждым раундом будет время написать или изменить алгоритм.</p>
         </section>}
-        {phase === "writing" && <ParticipantWork key={snapshot.event.ordinal} id={id} snapshot={snapshot} connected={connected} />}
+        {phase === "writing" && snapshot.event.ordinal >= 0 && <ParticipantWork key={snapshot.event.ordinal} id={id} snapshot={snapshot} connected={connected} />}
         {(phase === "frozen" || phase === "countdown" || phase === "match") && <section className="panel live-card">
-          <h2>Редактирование закрыто</h2><p>{snapshot.own_error ?? (snapshot.draft?.saved_ms ? "Твой алгоритм принят." : "Решение не было сохранено, поэтому змейка не участвует в матче.")}</p>
+          <h2>Раунд {snapshot.event.ordinal + 1} · {snapshot.round?.title}</h2>
+          <p>Приём решений на этот раунд закрыт.{snapshot.event.ordinal + 1 < snapshot.event.round_count && " Изменить алгоритм можно будет на этапе подготовки следующего раунда."}</p>
+          {snapshot.own_error ? <p role="alert" className="live-error">{snapshot.own_error}</p>
+            : snapshot.draft?.source == null && <p>На момент окончания приёма сданного решения не было.</p>}
+          <FrozenSource draft={snapshot.draft} />
           <a href={"/display/" + id}>Смотреть общую арену</a>
         </section>}
-        {(phase === "results" || phase === "finished") && <Results snapshot={snapshot} mobileCards />}
+        {(phase === "results" || phase === "finished") && <><Results snapshot={snapshot} mobileCards />
+          {snapshot.draft?.source != null && <section className="panel live-card"><FrozenSource draft={snapshot.draft} /></section>}</>}
       </>}
     </main></>;
+}
+
+function FrozenSource({ draft }: { draft: Draft | null }) {
+  if (draft?.source == null) return null;
+  return <details className="frozen-source"><summary>Посмотреть сданный алгоритм</summary>
+    <pre className="view-source">{draft.source || "(пустой алгоритм)"}</pre></details>;
 }
 
 function ParticipantWork({ id, snapshot, connected }: { id: string; snapshot: Snapshot; connected: boolean }) {
@@ -98,33 +110,51 @@ function ParticipantWork({ id, snapshot, connected }: { id: string; snapshot: Sn
     return () => { active = false; };
   }, [ordinal, id, retry]);
   if (!level) return <p role="status">{loadError || "Загружаем задание…"} {loadError && <button onClick={() => setRetry(value => value + 1)}>Повторить</button>}</p>;
-  return <DraftWorkspace id={id} ordinal={ordinal} level={level} incoming={snapshot.draft} connected={connected} />;
+  return <DraftWorkspace id={id} participant={snapshot.me} ordinal={ordinal} level={level} incoming={snapshot.draft} hasSubmission={snapshot.participants.some(person => person.id === snapshot.me && person.ready)} connected={connected} />;
 }
 
 // Согласует локальный текст с последней подтверждённой сервером редакцией исходника.
-function DraftWorkspace({ id, ordinal, level, incoming, connected }: { id: string; ordinal: number; level: LevelDetail; incoming: Draft | null; connected: boolean }) {
+function DraftWorkspace({ id, participant, ordinal, level, incoming, hasSubmission, connected }: { id: string; participant: number | null; ordinal: number; level: LevelDetail; incoming: Draft | null; hasSubmission: boolean; connected: boolean }) {
+  const storageKey = participant === null ? null : roundDraftKey(id, participant, ordinal);
+  const [recovered] = useState(() => draftRecovery(readRoundDraft(storageKey), incoming?.source ?? level.starter, incoming?.revision ?? 0));
+  const [recovery, setRecovery] = useState<LocalRoundDraft | null>(recovered.conflict);
   const [ack, setAck] = useState<Draft | null>(incoming);
-  const [initial, setInitial] = useState(incoming?.source ?? level.starter);
+  const [initial, setInitial] = useState(recovered.initial);
   const [source, setSource] = useState(initial);
   const [version, setVersion] = useState(0);
-  const [dirty, setDirty] = useState(false);
+  const [dirty, setDirty] = useState(recovered.dirty);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState(incoming?.error ?? "");
+  const [error, setError] = useState(recovered.dirty ? "" : incoming?.error ?? "");
   const current = useRef(source);
   const accepted = useRef(ack);
   const working = useRef(false);
   const queued = useRef(false);
   const active = useRef(true);
   const retryable = useRef(false);
-  useEffect(() => () => { active.current = false; }, []);
+  useEffect(() => { active.current = true; return () => { active.current = false; }; }, []);
 
   function setAccepted(draft: Draft) { accepted.current = draft; setAck(draft); }
 
+  function storeLocal(value: string) {
+    const remote = accepted.current;
+    keepRoundDraft(storageKey, value === (remote?.source ?? level.starter) && !working.current
+      ? null : { source: value, baseRevision: remote?.revision ?? 0 });
+  }
+  function loadCode(value: string) {
+    setInitial(value); current.current = value; setSource(value); setVersion(n => n + 1);
+  }
+
   useEffect(() => {
-    if (!working.current && incoming && incoming.revision > (accepted.current?.revision ?? 0) && incoming.source === current.current) {
-      setAccepted(incoming); setDirty(false); setError("");
+    if (working.current || !incoming || incoming.revision <= (accepted.current?.revision ?? 0)) return;
+    if (incoming.source === current.current) {
+      setAccepted(incoming); setDirty(false); setError(incoming.error ?? ""); keepRoundDraft(storageKey, null);
+    } else if (!dirty) {
+      setAccepted(incoming); loadCode(incoming.source ?? level.starter); setDirty(false); setError(incoming.error ?? "");
+      if (!recovery) keepRoundDraft(storageKey, null);
+    } else {
+      setError("На сервере появилась другая сохранённая версия. Выбери, какой черновик оставить.");
     }
-  }, [incoming]);
+  }, [incoming, busy, dirty]);
 
   async function send(submit: boolean) {
     if (working.current) { if (submit) queued.current = true; return; }
@@ -136,10 +166,13 @@ function DraftWorkspace({ id, ordinal, level, incoming, connected }: { id: strin
       if (!active.current) return;
       setAccepted(saved);
       setDirty(current.current !== sent);
+      keepRoundDraft(storageKey, current.current !== sent ? { source: current.current, baseRevision: saved.revision } : null);
       setError(saved.error ?? "");
     } catch (failure) {
       retryable.current = failure instanceof RequestError && (failure.status === 0 || failure.status === 503);
-      if (active.current) setError((failure as Error).message);
+      if (active.current) setError(failure instanceof RequestError && failure.diagnostic
+        ? "Строка " + failure.diagnostic.line + ", столбец " + failure.diagnostic.column + ". " + failure.diagnostic.message
+        : (failure as Error).message);
     } finally {
       working.current = false;
       if (active.current) {
@@ -160,55 +193,67 @@ function DraftWorkspace({ id, ordinal, level, incoming, connected }: { id: strin
     if (!dirty || busy || error) return;
     const timer = window.setTimeout(() => void send(false), 500);
     return () => window.clearTimeout(timer);
-  }, [source, dirty, busy, error]);
+  }, [source, dirty, busy, error, connected]);
 
   const confirmed = dirty ? null : ack;
   const newer = incoming && incoming.revision > (ack?.revision ?? 0);
   return <>
+    <details className="strategy-note compact-strategy"><summary>Раунд {ordinal + 1} · {hasSubmission ? "Сданный алгоритм принят, его можно изменить" : "Черновик нужно сдать"}</summary><p>Перед каждым раундом можно изменить и пересдать алгоритм. Если не сдашь новую корректную версию, будет использована последняя принятая. Черновики сохраняются автоматически, но не заменяют сданный код.</p></details>
+    {recovery && <p className="live-error" role="status">Найден локальный черновик, сохранённый до другой серверной версии.
+      <button onClick={() => {
+        loadCode(recovery.source); storeLocal(recovery.source); setDirty(true); setError(""); setRecovery(null);
+      }}>Восстановить локальный черновик</button><button onClick={() => {
+        keepRoundDraft(storageKey, null); setRecovery(null);
+      }}>Оставить серверный</button></p>}
     {error && <p role="alert" className="live-error">{error} {dirty && !newer && <button onClick={() => void send(false)}>Повторить сохранение</button>}
-      {newer && <button onClick={() => {
+      {newer && <><button onClick={() => {
         if (!window.confirm("Заменить текст последней сохранённой версией?")) return;
         const code = incoming.source ?? level.starter;
-        setAccepted(incoming); setInitial(code); current.current = code; setSource(code); setDirty(false); setError(""); setVersion(value => value + 1);
-      }}>Загрузить сохранённую версию</button>}</p>}
+        setAccepted(incoming); loadCode(code); setDirty(false); setError(""); keepRoundDraft(storageKey, null);
+      }}>Загрузить сохранённую версию</button><button onClick={() => {
+        // Явное решение оставить свой текст как черновик, не пересдавая его автоматически.
+        setAccepted(incoming); storeLocal(current.current); setDirty(true); setError("");
+      }}>Оставить мой черновик</button></>}</p>}
     <Workspace key={version} level={{ ...level, starter: initial }} client={practiceClient(id, ordinal)} localDraft={false}
       sourceChanged={value => {
         current.current = value; setSource(value);
         setDirty(value !== (accepted.current?.source ?? level.starter) || working.current);
-        setError("");
+        storeLocal(value); setError(""); setRecovery(null);
       }}
       draftStatus={<span role="status">{busy ? "Сохраняем…" : dirty ? "Изменения не сохранены" :
-        confirmed?.saved_ms ? `${confirmed.ready ? "Решение сдано" : "Сохранено"} в ${new Date(confirmed.saved_ms).toLocaleTimeString("ru")}` : "Черновик ещё не сохранён"}</span>}
-      submission={<button className="live-primary" onClick={() => void send(true)}><Send size={16} /> Сдать решение</button>} />
+        confirmed?.saved_ms ? `${confirmed.ready ? "Решение сдано" : "Черновик сохранён"} в ${new Date(confirmed.saved_ms).toLocaleTimeString("ru")}` : "Черновик ещё не сохранён"}{hasSubmission && !confirmed?.ready && " · В этом раунде принята ранее сданная версия."}</span>}
+      submission={<button className="live-primary" disabled={busy} onClick={() => void send(true)}><Send size={16} /> Сдать решение</button>} />
   </>;
 }
 
 export function Results({ snapshot, mobileCards = false }: { snapshot: Snapshot; mobileCards?: boolean }) {
-  const winners = snapshot.results.filter(row => row.winner).map(row => row.name);
-  const tied = snapshot.results.filter(row => row.place === 1).map(row => row.name);
-  const draw = tied.length > 1;
   const competitive = snapshot.results.some(row => row.details);
+  const canonical = snapshot.results.some(canonicalResult);
+  const winners = snapshot.results.filter(row => row.winner && (!canonical || row.details?.alive === true)).map(row => row.name);
+  const tied = snapshot.results.filter(row => row.place === 1 && (!canonical || row.details?.alive === true)).map(row => row.name);
+  const draw = tied.length > 1;
   return <section className={"panel live-results" + (mobileCards ? " results-responsive" : "")}>
     {snapshot.event.interrupted ? <h2>Раунд прерван. Результаты не начислены.</h2>
       : <><h2>{draw || winners.length > 1 ? "Ничья — " + (draw ? tied : winners).join(", ") : winners.length === 1 ? "Победитель: " + winners[0] : "Без победителя"}</h2>
-        <div className="results-table"><table><thead><tr><th>Место</th><th>Участник</th><th>Игровые очки</th>{competitive && <th>Турнирные баллы</th>}<th>Длина</th><th>Еда</th><th>Шаги</th><th>Причина завершения</th></tr></thead>
-          <tbody>{snapshot.results.map(row => <tr key={row.contestant_id}><td>{row.place ?? "—"}</td><td>{row.name}</td><td>{row.score}</td>{competitive && <td>{row.tournament_points ?? 0}</td>}<td>{row.length}</td>
+        <div className="results-table"><table><thead><tr><th>Место</th><th>Участник</th>{!canonical && <th>Игровые очки</th>}{competitive && <th>Турнирные баллы</th>}{canonical && <th>Статус</th>}<th>Длина</th><th>Еда</th><th>{canonical ? "Прожитые тики" : "Шаги"}</th><th>Причина завершения</th></tr></thead>
+          <tbody>{snapshot.results.map(row => <tr key={row.contestant_id}><td>{row.place ?? "—"}</td><td>{row.name}</td>{!canonical && <td>{row.score}</td>}{competitive && <td>{row.tournament_points ?? 0}</td>}{canonical && <td>{resultStatus(row)}</td>}<td>{row.length}</td>
             <td>{row.food}</td><td>{row.steps}</td><td>{row.reason}</td></tr>)}</tbody></table></div>
         {mobileCards && <div className="result-cards">{snapshot.results.map(row => <article key={row.contestant_id} className="result-card">
           <h3>{row.name}</h3>
           <dl>
             <div><dt>Место</dt><dd>{row.place ?? "—"}</dd></div>
-            <div><dt>Игровые очки</dt><dd>{row.score}</dd></div>
+            {!canonical && <div><dt>Игровые очки</dt><dd>{row.score}</dd></div>}
             {competitive && <div><dt>Турнирные баллы</dt><dd>{row.tournament_points ?? 0}</dd></div>}
+            {canonical && <div><dt>Статус</dt><dd>{resultStatus(row)}</dd></div>}
             <div><dt>Длина</dt><dd>{row.length}</dd></div>
             <div><dt>Еда</dt><dd>{row.food}</dd></div>
-            <div><dt>Шаги</dt><dd>{row.steps}</dd></div>
+            <div><dt>{canonical ? "Прожитые тики" : "Шаги"}</dt><dd>{row.steps}</dd></div>
             <div className="result-reason"><dt>Причина завершения</dt><dd>{row.reason}</dd></div>
           </dl>
         </article>)}</div>}</>}
     <h2>Общий зачёт</h2>
     <ol className="overall">{snapshot.totals.map(row => <li key={row.name}><strong>{row.place}. {row.name}</strong><span>{row.points} б.</span></li>)}</ol>
-    {snapshot.event.phase !== "finished" && snapshot.event.ordinal + 1 < snapshot.event.round_count && <p>Следующий раунд №{snapshot.event.ordinal + 2} откроет преподаватель.</p>}
+    {snapshot.event.phase !== "finished" && snapshot.event.ordinal + 1 < snapshot.event.round_count && <p>Следующий раунд №{snapshot.event.ordinal + 2} откроет преподаватель. Во время подготовки сможешь изменить и пересдать код.</p>}
     {snapshot.own_error && <p className="live-error">{snapshot.own_error}</p>}
   </section>;
 }
@@ -232,11 +277,11 @@ export function Display({ id }: { id: string }) {
         <div className="join-key"><div className="projector-code">{snapshot.event.code}</div><JoinQr code={snapshot.event.code} origin={snapshot.join_origin} /></div>
         <p>{snapshot.participants.filter(person => person.connected).length} / {snapshot.event.players} подключено</p>
         <ul className="display-names">{snapshot.participants.map(person => <li key={person.id}>{person.name}</li>)}</ul></section>}
-      {phase === "writing" && <section className="display-stage"><h1>{snapshot.round?.title}</h1><Clock snapshot={snapshot} received={received} />
-        <p>{snapshot.event.paused_ms !== null ? "Таймер на паузе · " : ""}Готово решений: {snapshot.ready} / {snapshot.participants.length}</p>
+      {phase === "writing" && <section className="display-stage"><h1>Подготовка к раунду {snapshot.event.ordinal + 1}</h1><p>{snapshot.round?.title}</p><Clock snapshot={snapshot} received={received} />
+        <p>{snapshot.event.paused_ms !== null ? "Таймер на паузе · " : ""}Принято решений: {snapshot.ready} / {snapshot.participants.length}</p>
         <progress max={Math.max(snapshot.participants.length, 1)} value={snapshot.ready} /></section>}
-      {(phase === "frozen" || phase === "countdown") && <section className="display-stage"><h1>Приём решений завершён</h1>
-        {phase === "countdown" ? <Clock snapshot={snapshot} received={received} /> : <p>Проверяем сохранённые алгоритмы…</p>}</section>}
+      {(phase === "frozen" || phase === "countdown") && <section className="display-stage"><h1>Раунд {snapshot.event.ordinal + 1} · Приём решений завершён</h1>
+        {phase === "countdown" ? <Clock snapshot={snapshot} received={received} /> : <p>Готовим матч со сданными алгоритмами…</p>}</section>}
       {phase === "match" && snapshot.arena && <ProjectorMatch key={snapshot.event.ordinal} snapshot={snapshot} />}
       {(phase === "results" || phase === "finished") && <><h1>{phaseLabel[phase]}</h1><Results snapshot={snapshot} mobileCards /></>}
     </>}
@@ -282,7 +327,9 @@ function ProjectorMatch({ snapshot }: { snapshot: Snapshot }) {
   }, [arena]);
   const live = arena.snakes.filter(snake => snake.alive).length;
   const mode = snapshot.round?.mode;
-  const key = (snake: typeof arena.snakes[number]) => mode === "Охота за едой"
+  const key = (snake: typeof arena.snakes[number]) => mode === "Выживание"
+    ? [Number(snake.alive), snake.alive ? (snake.length ?? snake.segments.length) : (snake.steps_alive ?? 0), snake.alive ? 0 : (snake.length ?? snake.segments.length)]
+    : mode === "Охота за едой"
     ? [snake.food_eaten, -(snake.deaths ?? 0), (snake.steps_alive ?? 0) - (snake.deaths ?? 0)]
     : mode === "Захват пространства"
       ? [Number(snake.alive), snake.alive ? snake.segments.length : snake.steps_alive ?? 0]
@@ -295,7 +342,7 @@ function ProjectorMatch({ snapshot }: { snapshot: Snapshot }) {
   return <div className="display-match">
     <div className="display-board" style={{ maxWidth: `min(100%, ${68 * arena.width / arena.height}vh)` }}>
       <ArenaCanvas board={arena} goal={snapshot.round?.goal ?? null} effect={null}
-        duration={Math.min(150, 1000 / (snapshot.round?.hz ?? 5))} runId={String(snapshot.event.ordinal)} projector />
+        duration={1000 / (snapshot.round?.hz ?? 5)} runId={String(snapshot.event.ordinal)} projector />
     </div>
     <aside><h2>{mode ?? snapshot.round?.title}</h2>
       <p>Раунд {snapshot.event.ordinal + 1} из {snapshot.event.round_count} · шаг {arena.tick}
@@ -303,8 +350,8 @@ function ProjectorMatch({ snapshot }: { snapshot: Snapshot }) {
       <p>На поле {live} · выбыли {arena.snakes.filter(snake => !snake.alive && !snake.waiting_respawn).length}
         {arena.snakes.some(snake => snake.waiting_respawn) && ` · ждут ${arena.snakes.filter(snake => snake.waiting_respawn).length}`}</p>
       <div className="display-leaders">{leaders.slice(0, 10).map(snake => <div key={snake.id}>
-        <span style={{ borderInlineStart: "3px solid " + colorForSnake(snake.id - 1), paddingInlineStart: 6 }}>{snake.name}{!snake.alive && <small>{snake.waiting_respawn ? "Ждёт возрождения" : "Выбыла"}</small>}</span>
-        <strong>{mode === "Захват пространства" ? (snake.alive || snake.retained ? snake.segments.length : 0) : snake.score}
+        <span style={{ borderInlineStart: "3px solid " + colorForSnake(snake.id - 1), paddingInlineStart: 6 }}>{snake.name}{!snake.alive && <small>{snake.waiting_respawn ? "Ждёт возрождения" : "Погибла"}</small>}</span>
+        <strong>{mode === "Выживание" ? "Длина: " + (snake.length ?? snake.segments.length) + " · " + (snake.steps_alive ?? 0) + " т." : mode === "Захват пространства" ? (snake.alive || snake.retained ? snake.segments.length : 0) : snake.score}
           {snake.alive && snake.energy !== undefined && ` · ⚡ ${snake.energy}`}</strong></div>)}</div>
       {arena.snakes.length > 10 && <p>Ещё {arena.snakes.length - 10} участников</p>}
       {events.length > 0 && <ul className="display-events">{events.map((event, index) => <li key={index}>{event}</li>)}</ul>}

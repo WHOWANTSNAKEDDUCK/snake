@@ -77,21 +77,43 @@ async fn login(app: &Router) -> String {
 }
 
 async fn setup(app: &Router, admin: &str) -> (String, String, String) {
+    setup_with_second(app, admin, false).await
+}
+
+async fn setup_with_second(
+    app: &Router,
+    admin: &str,
+    restricted: bool,
+) -> (String, String, String) {
     let (_, templates, _) = request(app, "GET", "/api/admin/templates", admin, Value::Null).await;
     let mut definition = templates
         .as_array()
         .unwrap()
         .iter()
-        .find(|level| level["competition"]["mode"] == "food_hunt" && level["players"] == 2)
+        .find(|level| level["competition"]["mode"] == "survival" && level["players"] == 2)
         .unwrap()
         .clone();
+    definition["vision_size"] = 7.into();
     definition["ticks_per_second"] = 1.into();
     definition["last_survivor"] = false.into();
     definition["max_steps"] = 4.into();
-    let (status, level, _) = request(app, "POST", "/api/admin/levels", admin, definition).await;
+    let (status, level, _) =
+        request(app, "POST", "/api/admin/levels", admin, definition.clone()).await;
     assert_eq!(status, StatusCode::CREATED, "{level}");
     let round = json!({"level_id":level["id"],"writing_seconds":10});
-    let data = json!({"title":"Кубок","description":"Два раунда","ready":true,"players":2,"rounds":[round.clone(),round]});
+    let second = if restricted {
+        definition["title"] = "Вторая карта".into();
+        definition["vision_size"] = 3.into();
+        definition["conditions"] = false.into();
+        definition["logic"] = false.into();
+        let (status, second, _) =
+            request(app, "POST", "/api/admin/levels", admin, definition).await;
+        assert_eq!(status, StatusCode::CREATED, "{second}");
+        json!({"level_id":second["id"], "writing_seconds":20})
+    } else {
+        round.clone()
+    };
+    let data = json!({"title":"Кубок","description":"Два раунда","ready":true,"players":2,"rounds":[round,second]});
     let (status, event, _) = request(app, "POST", "/api/admin/competitions", admin, data).await;
     assert_eq!(status, StatusCode::CREATED, "{event}");
     let id = event["id"].as_i64().unwrap();
@@ -125,17 +147,20 @@ fn draft(revision: i64, source: &str, submit: bool) -> Value {
 #[ignore = "Нагрузочный сценарий запускается явно"]
 async fn classroom_load() {
     use std::time::Instant;
-    for (count, mode) in [4usize, 8, 16, 30].into_iter().flat_map(|count| {
-        ["food_hunt", "survival", "territory"]
-            .into_iter()
-            .map(move |mode| (count, mode))
-    }) {
+    for count in [4usize, 8, 16, 30] {
+        let mode = "survival";
         let dir = tempfile::tempdir().unwrap();
         let (app, state) = server(&dir.path().join("arena.sqlite3"), Some(PASSWORD));
         let admin = login(&app).await;
         let (_, templates, _) =
             request(&app, "GET", "/api/admin/templates", &admin, Value::Null).await;
-        let mut level = templates[5].clone();
+        let mut level = templates
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|level| level["competition"]["mode"] == "survival")
+            .unwrap()
+            .clone();
         level["width"] = 36.into();
         level["height"] = 30.into();
         level["players"] = count.into();
@@ -145,14 +170,14 @@ async fn classroom_load() {
         level["food"] = json!([]);
         level["competition"] = json!({
             "mode":mode,"length_advantage":true,"food_initial":20,"food_minimum":8,
-            "food_maximum":25,"food_period":5,"energy":(mode=="survival").then_some(25),
-            "respawn_delay":(mode=="food_hunt").then_some(3),"food_goal":null
+            "food_maximum":25,"food_period":5,"energy":null,
+            "respawn_delay":null,"food_goal":null
         });
         level["obstacles"] = json!([]);
         level["starter"] = "".into();
         level["starts"] = json!(
             (0..count)
-                .map(|i| json!({"cell":{"x":1+(i%6)*6,"y":1+(i/6)*6},"direction":"right"}))
+                .map(|i| json!({"cell":{"x":2+(i%6)*6,"y":1+(i/6)*6},"direction":"right"}))
                 .collect::<Vec<_>>()
         );
         let (status, level, _) = request(&app, "POST", "/api/admin/levels", &admin, level).await;
@@ -210,48 +235,18 @@ async fn classroom_load() {
             control(&app, &live, &admin, json!({"action":"start"})).await,
             StatusCode::NO_CONTENT
         );
-        let movements = ["вправо", "вниз", "влево", "вверх"];
         let path = format!("{prefix}/draft");
         let timings =
             futures_util::future::join_all(tokens.iter().enumerate().map(|(index, token)| {
                 let path = &path;
                 let app = &app;
                 async move {
-                    let directions = [
-                        ("справа", "вправо"),
-                        ("снизу", "вниз"),
-                        ("слева", "влево"),
-                        ("сверху", "вверх"),
-                    ];
-                    let mut code = String::from("повторять всегда\n");
-                    if index % 4 == 3 {
-                        code.push_str(movements[index % movements.len()]);
-                        code.push('\n');
-                    } else {
-                        for (n, &(side, movement)) in directions
-                            .iter()
-                            .cycle()
-                            .skip(index % 4)
-                            .take(4)
-                            .enumerate()
-                        {
-                            code.push_str(if n == 0 {
-                                "если "
-                            } else {
-                                "иначе если "
-                            });
-                            code.push_str(&format!(
-                                "{side} {}\n{movement}\n",
-                                if index % 4 == 0 {
-                                    "ближайшая еда"
-                                } else {
-                                    "свободно"
-                                }
-                            ));
-                        }
-                        code.push_str("иначе\nвниз\nконец\n");
-                    }
-                    code.push_str("конец");
+                    let side = if index % 2 == 0 { "направо" } else { "налево" };
+                    let code = match index % 4 {
+                        0 => "если количество(еда) > 0\nесли еда[0].x > 0\nнаправо\nиначе если еда[0].x < 0\nналево\nконец\nконец\nвперед".to_owned(),
+                        1 | 2 => format!("если клетка(0, 1) = стена\n{side}\nконец\nвперед"),
+                        _ => "вперед".to_owned(),
+                    };
                     let started = Instant::now();
                     let (status, body, _) =
                         request(app, "PUT", path, token, draft(0, &code, true)).await;
@@ -285,8 +280,9 @@ async fn classroom_load() {
                         let food: u64 = rows.iter().filter_map(|row| row["food"].as_u64()).sum();
                         let deaths: u64 = rows.iter().filter_map(|row| row["details"]["deaths"].as_u64()).sum();
                         assert!(deaths > 0);
-                        if mode == "territory" { assert_eq!(food, 0); }
-                        if mode == "food_hunt" { assert!(food > 0); }
+                        assert!(food > 0);
+                        assert!(rows.iter().all(|row| row["details"]["respawns"] == 0));
+                        assert!(rows.iter().all(|row| !row["winner"].as_bool().unwrap() || row["details"]["alive"] == true));
                         println!("mode={mode} class={count} total_food={food} deaths={deaths} first_place={} compute_us={} ticks={}",rows[0]["name"],rows[0]["details"]["match_compute_us"],rows[0]["details"]["match_steps"]);
                         return (frames, peak, started.unwrap().elapsed().as_secs_f64());
                     }
@@ -388,17 +384,17 @@ async fn submission_identity_revision_and_deadline_race() {
     );
     let endpoint = format!("{contest}/draft");
     assert_eq!(
-        request(&app, "PUT", &endpoint, "", draft(0, "вниз", true))
+        request(&app, "PUT", &endpoint, "", draft(0, "направо", true))
             .await
             .0,
         StatusCode::UNAUTHORIZED
     );
     let (status, response, _) =
-        request(&app, "PUT", &endpoint, &first, draft(0, "вверх", true)).await;
+        request(&app, "PUT", &endpoint, &first, draft(0, "вперед", true)).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(response["ready"], true);
     assert_eq!(
-        request(&app, "PUT", &endpoint, &first, draft(0, "влево", false))
+        request(&app, "PUT", &endpoint, &first, draft(0, "налево", false))
             .await
             .0,
         StatusCode::CONFLICT
@@ -451,7 +447,7 @@ async fn submission_identity_revision_and_deadline_race() {
         .unwrap();
     let (stopped, late) = tokio::join!(
         control(&app, &manage, &admin, json!({"action":"stop","ordinal":0})),
-        request(&app, "PUT", &endpoint, &first, draft(2, "вправо", true)),
+        request(&app, "PUT", &endpoint, &first, draft(2, "вперед", true)),
     );
     assert_eq!(stopped, StatusCode::NO_CONTENT);
     assert_eq!(late.0, StatusCode::CONFLICT);
@@ -469,7 +465,7 @@ async fn submission_identity_revision_and_deadline_race() {
         .unwrap()
         .collect::<rusqlite::Result<Vec<_>>>()
         .unwrap();
-    assert_eq!(frozen, [(Some("впрво".into()), Some(2)), (None, None)]);
+    assert_eq!(frozen, [(Some("вперед".into()), Some(1)), (None, None)]);
 }
 
 #[tokio::test]
@@ -489,14 +485,14 @@ async fn websocket_redacts_sources_and_restart_marks_active_match_interrupted() 
         control(&app, &manage, &admin, json!({"action":"start"})).await,
         StatusCode::NO_CONTENT
     );
-    let code = "повторять всегда\n вправо\nконец # личный черновик";
+    let code = "вперед # личный черновик";
     assert_eq!(
         request(
             &app,
             "PUT",
             &format!("{contest}/draft"),
             &player,
-            draft(0, code, false)
+            draft(0, code, true)
         )
         .await
         .0,
@@ -537,7 +533,7 @@ async fn websocket_redacts_sources_and_restart_marks_active_match_interrupted() 
             "PUT",
             &format!("{contest}/draft"),
             &rival,
-            draft(0, "повторять всегда\n влево\nконец", true)
+            draft(0, "налево", true)
         )
         .await
         .0,
@@ -598,6 +594,46 @@ async fn websocket_redacts_sources_and_restart_marks_active_match_interrupted() 
         .await,
         StatusCode::NO_CONTENT
     );
+    let (_, second_round, _) = request(
+        &reopened,
+        "GET",
+        &format!("{contest}/state"),
+        &player,
+        Value::Null,
+    )
+    .await;
+    assert_eq!(second_round["event"]["phase"], "writing");
+    assert!(second_round["event"]["deadline_ms"].is_number());
+    assert_eq!(second_round["draft"]["source"], code);
+    assert_eq!(second_round["draft"]["revision"], 1);
+    assert_eq!(second_round["draft"]["ready"], true);
+    assert_eq!(second_round["round"]["vision_size"], 7);
+    let mut resubmit = draft(1, "направо", true);
+    resubmit["ordinal"] = 1.into();
+    let (status, response, _) = request(
+        &reopened,
+        "PUT",
+        &format!("{contest}/draft"),
+        &player,
+        resubmit,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(response["ready"], true);
+    assert_eq!(
+        control(
+            &reopened,
+            &manage,
+            &renewed,
+            json!({"action":"stop","ordinal":1})
+        )
+        .await,
+        StatusCode::NO_CONTENT
+    );
+    let original:String=conn.query_row("SELECT source FROM frozen_programs f JOIN contestants c ON c.id=f.contestant_id WHERE f.ordinal=0 AND c.name='Даша'",[],|row|row.get(0)).unwrap();
+    let changed:String=conn.query_row("SELECT source FROM frozen_programs f JOIN contestants c ON c.id=f.contestant_id WHERE f.ordinal=1 AND c.name='Даша'",[],|row|row.get(0)).unwrap();
+    assert_eq!(original, code);
+    assert_eq!(changed, "направо");
     assert_eq!(
         control(
             &reopened,
@@ -640,7 +676,7 @@ async fn deleting_running_competition_stops_match_and_preserves_other_records() 
             "PUT",
             &format!("{contest}/draft"),
             &player,
-            draft(0, "повторять всегда\n вправо\nконец", true)
+            draft(0, "вперед", true)
         )
         .await
         .0,
@@ -652,7 +688,7 @@ async fn deleting_running_competition_stops_match_and_preserves_other_records() 
             "PUT",
             &format!("{contest}/draft"),
             &rival,
-            draft(0, "повторять всегда\n влево\nконец", true)
+            draft(0, "налево", true)
         )
         .await
         .0,
@@ -770,7 +806,7 @@ async fn round_without_eligible_programs_still_persists_results() {
             "PUT",
             &format!("{contest}/draft"),
             &invalid,
-            draft(0, "опечатка", false)
+            draft(0, "опечатка", true)
         )
         .await
         .0,
@@ -843,7 +879,7 @@ async fn one_eligible_program_finishes_round_without_winner() {
             "PUT",
             &format!("{contest}/draft"),
             &player,
-            draft(0, "повторять всегда\n вправо\nконец", true)
+            draft(0, "вперед", true)
         )
         .await
         .0,
@@ -895,5 +931,526 @@ async fn one_eligible_program_finishes_round_without_winner() {
     assert_eq!(correct["algorithm_error"], false);
     assert_eq!(correct["reason"], "Недостаточно допущенных участников");
     assert_eq!(correct["tournament_points"].as_f64(), Some(0.0));
+    worker.abort();
+}
+
+#[tokio::test]
+async fn first_submission_and_workbench_respect_features_of_later_maps() {
+    let dir = tempfile::tempdir().unwrap();
+    let (app, _) = server(&dir.path().join("arena.sqlite3"), Some(PASSWORD));
+    let admin = login(&app).await;
+    let (manage, contest, code) = setup_with_second(&app, &admin, true).await;
+    assert_eq!(
+        control(&app, &manage, &admin, json!({"action":"open"})).await,
+        StatusCode::NO_CONTENT
+    );
+    let (_, _, player) = join(&app, &code, "Север").await;
+    assert_eq!(join(&app, &code, "Юг").await.0, StatusCode::OK);
+    assert_eq!(
+        control(&app, &manage, &admin, json!({"action":"start"})).await,
+        StatusCode::NO_CONTENT
+    );
+    let (_, work, _) = request(
+        &app,
+        "GET",
+        &format!("{contest}/work"),
+        &player,
+        Value::Null,
+    )
+    .await;
+    assert_eq!(work["vision_size"], 7);
+    let unsupported = "если 1 = 1\nвперед\nконец";
+    let (status, response, _) = request(
+        &app,
+        "PUT",
+        &format!("{contest}/draft"),
+        &player,
+        draft(0, unsupported, true),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(response["ready"], false);
+    assert!(response["error"].as_str().unwrap().contains("Условия"));
+    let (status, valid, _) = request(
+        &app,
+        "PUT",
+        &format!("{contest}/draft"),
+        &player,
+        draft(1, "вперед", true),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(valid["ready"], true);
+}
+
+#[tokio::test]
+async fn simultaneous_deaths_in_classic_match_have_no_winner() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("arena.sqlite3");
+    let (app, state) = server(&path, Some(PASSWORD));
+    let admin = login(&app).await;
+    let (_, templates, _) = request(&app, "GET", "/api/admin/templates", &admin, Value::Null).await;
+    let mut level = templates
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|level| level["competition"]["mode"] == "survival" && level["players"] == 2)
+        .unwrap()
+        .clone();
+    level["starts"] = json!([{"cell":{"x":2,"y":5},"direction":"right"},{"cell":{"x":6,"y":5},"direction":"left"}]);
+    level["length"] = 2.into();
+    level["obstacles"] = json!([]);
+    level["food"] = json!([]);
+    level["competition"]["food_initial"] = 0.into();
+    level["competition"]["food_minimum"] = 0.into();
+    level["competition"]["food_maximum"] = 0.into();
+    level["competition"]["length_advantage"] = false.into();
+    level["ticks_per_second"] = 20.into();
+    level["max_steps"] = 6.into();
+    let (status, map, _) = request(&app, "POST", "/api/admin/levels", &admin, level).await;
+    assert_eq!(status, StatusCode::CREATED, "{map}");
+    let (status, game, _) = request(&app,"POST","/api/admin/competitions",&admin,json!({"title":"Столкновение","description":"","ready":true,"players":2,"rounds":[{"level_id":map["id"],"writing_seconds":10}]})).await;
+    assert_eq!(status, StatusCode::CREATED, "{game}");
+    let id = game["id"].as_i64().unwrap();
+    let manage = format!("/api/admin/live/{id}");
+    let endpoint = format!("/api/contest/{id}/draft");
+    assert_eq!(
+        control(&app, &manage, &admin, json!({"action":"open"})).await,
+        StatusCode::NO_CONTENT
+    );
+    let code = game["code"].as_str().unwrap();
+    let (_, _, a) = join(&app, code, "А").await;
+    let (_, _, b) = join(&app, code, "Б").await;
+    assert_eq!(
+        control(&app, &manage, &admin, json!({"action":"start"})).await,
+        StatusCode::NO_CONTENT
+    );
+    for token in [&a, &b] {
+        let (_, accepted, _) =
+            request(&app, "PUT", &endpoint, token, draft(0, "вперед", true)).await;
+        assert_eq!(accepted["ready"], true);
+    }
+    assert_eq!(
+        control(&app, &manage, &admin, json!({"action":"stop","ordinal":0})).await,
+        StatusCode::NO_CONTENT
+    );
+    let worker = tokio::spawn(state.run_contests());
+    let conn = rusqlite::Connection::open(&path).unwrap();
+    let phase = || {
+        conn.query_row("SELECT phase FROM live_events", [], |row| {
+            row.get::<_, String>(0)
+        })
+        .unwrap()
+    };
+    for _ in 0..100 {
+        if phase() == "countdown" {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert_eq!(phase(), "countdown");
+    conn.execute("UPDATE live_events SET deadline_ms=1", [])
+        .unwrap();
+    for _ in 0..150 {
+        if phase() == "results" {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert_eq!(phase(), "results");
+    let (_, view, _) = request(&app, "GET", &manage, &admin, Value::Null).await;
+    let rows = view["results"].as_array().unwrap();
+    assert_eq!(rows.len(), 2);
+    assert!(rows.iter().all(|row| row["winner"] == false
+        && row["details"]["alive"] == false
+        && row["details"]["respawns"] == 0
+        && row["place"] == 1));
+    assert_eq!(rows[0]["tournament_points"], rows[1]["tournament_points"]);
+    worker.abort();
+}
+
+#[tokio::test]
+async fn participant_debug_sessions_are_private_and_stop_when_submissions_close() {
+    let dir = tempfile::tempdir().unwrap();
+    let (app, _) = server(&dir.path().join("arena.sqlite3"), Some(PASSWORD));
+    let admin = login(&app).await;
+    let (manage, contest, code) = setup(&app, &admin).await;
+    assert_eq!(
+        control(&app, &manage, &admin, json!({"action":"open"})).await,
+        StatusCode::NO_CONTENT
+    );
+    let (_, _, player) = join(&app, &code, "А").await;
+    let (_, _, rival) = join(&app, &code, "Б").await;
+    assert_eq!(
+        control(&app, &manage, &admin, json!({"action":"start"})).await,
+        StatusCode::NO_CONTENT
+    );
+    let (status, created, _) = request(
+        &app,
+        "POST",
+        &format!("{contest}/practice/sessions"),
+        &player,
+        json!({"ordinal":0,"source":"секрет = 314\nвперед"}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{created}");
+    let session = format!(
+        "/api/contest/practice/sessions/{}",
+        created["id"].as_str().unwrap()
+    );
+    for (cookie, expected) in [
+        ("", StatusCode::UNAUTHORIZED),
+        (rival.as_str(), StatusCode::NOT_FOUND),
+    ] {
+        for (method, suffix) in [
+            ("GET", ""),
+            ("POST", "/code-step"),
+            ("POST", "/step"),
+            ("POST", "/restart"),
+            ("DELETE", ""),
+        ] {
+            let (status, body, _) = request(
+                &app,
+                method,
+                &format!("{session}{suffix}"),
+                cookie,
+                Value::Null,
+            )
+            .await;
+            let expected = if method == "DELETE" && !cookie.is_empty() {
+                StatusCode::NO_CONTENT
+            } else {
+                expected
+            };
+            assert_eq!(status, expected, "{method} {suffix}: {body}");
+            assert!(body.get("decision").is_none());
+        }
+    }
+    let (status, own, _) = request(
+        &app,
+        "POST",
+        &format!("{session}/code-step"),
+        &player,
+        Value::Null,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{own}");
+    assert_eq!(own["decision"]["typed_variables"]["секрет"]["value"], 314);
+    assert_eq!(own["board"]["tick"], 0);
+    let (_, official, _) = request(
+        &app,
+        "GET",
+        &format!("{contest}/state"),
+        &rival,
+        Value::Null,
+    )
+    .await;
+    assert!(!official.to_string().contains("секрет"));
+    assert!(official["arena"].is_null());
+    assert_eq!(
+        control(&app, &manage, &admin, json!({"action":"stop","ordinal":0})).await,
+        StatusCode::NO_CONTENT
+    );
+    for (method, suffix) in [
+        ("GET", ""),
+        ("POST", "/code-step"),
+        ("POST", "/step"),
+        ("POST", "/restart"),
+    ] {
+        assert_eq!(
+            request(
+                &app,
+                method,
+                &format!("{session}{suffix}"),
+                &player,
+                Value::Null
+            )
+            .await
+            .0,
+            StatusCode::CONFLICT
+        );
+    }
+    for _ in 0..2 {
+        assert_eq!(
+            request(&app, "DELETE", &session, &player, Value::Null)
+                .await
+                .0,
+            StatusCode::NO_CONTENT
+        );
+    }
+    assert_eq!(
+        request(&app, "GET", &session, &player, Value::Null).await.0,
+        StatusCode::NOT_FOUND
+    );
+}
+
+#[tokio::test]
+async fn each_round_has_new_timer_and_accepts_revisions_without_rewriting_history() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("arena.sqlite3");
+    let (app, state) = server(&path, Some(PASSWORD));
+    let admin = login(&app).await;
+    let (_, templates, _) = request(&app, "GET", "/api/admin/templates", &admin, Value::Null).await;
+    let mut definition = templates
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|level| level["competition"]["mode"] == "survival" && level["players"] == 2)
+        .unwrap()
+        .clone();
+    definition["max_steps"] = 2.into();
+    definition["ticks_per_second"] = 20.into();
+    let (status, level, _) = request(&app, "POST", "/api/admin/levels", &admin, definition).await;
+    assert_eq!(status, StatusCode::CREATED);
+    let rounds =
+        [10, 20, 30].map(|seconds| json!({"level_id":level["id"],"writing_seconds":seconds}));
+    let (status, event, _) = request(
+        &app,
+        "POST",
+        "/api/admin/competitions",
+        &admin,
+        json!({"title":"Три раунда","description":"","ready":true,"players":2,"rounds":rounds}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{event}");
+    let id = event["id"].as_i64().unwrap();
+    let manage = format!("/api/admin/live/{id}");
+    let contest = format!("/api/contest/{id}");
+    let endpoint = format!("{contest}/draft");
+    assert_eq!(
+        control(&app, &manage, &admin, json!({"action":"open"})).await,
+        StatusCode::NO_CONTENT
+    );
+    let code = event["code"].as_str().unwrap();
+    let (_, _, a) = join(&app, code, "А").await;
+    let (_, _, b) = join(&app, code, "Б").await;
+    assert_eq!(
+        control(&app, &manage, &admin, json!({"action":"start"})).await,
+        StatusCode::NO_CONTENT
+    );
+    let old_a = "счёт = 1\nвперед";
+    let old_b = "счёт = 2\nвперед";
+    for (token, source) in [(&a, old_a), (&b, old_b)] {
+        assert_eq!(
+            request(&app, "PUT", &endpoint, token, draft(0, source, true))
+                .await
+                .1["ready"],
+            true
+        );
+    }
+    assert_eq!(
+        request(
+            &app,
+            "PUT",
+            &endpoint,
+            &a,
+            draft(1, "несданный = 111\nвперед", false)
+        )
+        .await
+        .1["ready"],
+        false
+    );
+    let (_, practice, _) = request(
+        &app,
+        "POST",
+        &format!("{contest}/practice/sessions"),
+        &a,
+        json!({"ordinal":0,"source":old_a}),
+    )
+    .await;
+    let old_practice = format!(
+        "/api/contest/practice/sessions/{}/code-step",
+        practice["id"].as_str().unwrap()
+    );
+    assert_eq!(
+        control(&app, &manage, &admin, json!({"action":"stop","ordinal":0})).await,
+        StatusCode::NO_CONTENT
+    );
+    let worker = tokio::spawn(state.run_contests());
+    let conn = rusqlite::Connection::open(&path).unwrap();
+    let phase = || {
+        conn.query_row(
+            "SELECT phase FROM live_events WHERE competition_id=?1",
+            [id],
+            |row| row.get::<_, String>(0),
+        )
+        .unwrap()
+    };
+    async fn wait_until(phase: &impl Fn() -> String, target: &str) {
+        for _ in 0..150 {
+            if phase() == target {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        panic!("wanted {target}, actual {}", phase());
+    }
+    wait_until(&phase, "countdown").await;
+    conn.execute(
+        "UPDATE live_events SET deadline_ms=1 WHERE competition_id=?1",
+        [id],
+    )
+    .unwrap();
+    wait_until(&phase, "results").await;
+    let (_, first, _) = request(&app, "GET", &manage, &admin, Value::Null).await;
+    let original_results = first["results"].clone();
+    assert_eq!(original_results.as_array().unwrap().len(), 2);
+    assert_eq!(
+        control(&app, &manage, &admin, json!({"action":"next","ordinal":0})).await,
+        StatusCode::NO_CONTENT
+    );
+    for (token, source) in [(&a, old_a), (&b, old_b)] {
+        let (_, round, _) =
+            request(&app, "GET", &format!("{contest}/state"), token, Value::Null).await;
+        assert_eq!(round["event"]["phase"], "writing");
+        assert_eq!(round["event"]["ordinal"], 1);
+        assert_eq!(round["round"]["seconds"], 20);
+        let remaining =
+            round["event"]["deadline_ms"].as_i64().unwrap() - round["server_ms"].as_i64().unwrap();
+        assert!((19000..=20000).contains(&remaining));
+        assert_eq!(round["draft"]["source"], source);
+        assert_eq!(round["draft"]["revision"], 1);
+        assert_eq!(round["draft"]["ready"], true);
+    }
+    assert_eq!(
+        request(&app, "POST", &old_practice, &a, Value::Null)
+            .await
+            .0,
+        StatusCode::CONFLICT
+    );
+    assert_eq!(
+        request(&app, "GET", &format!("{contest}/work"), &a, Value::Null)
+            .await
+            .0,
+        StatusCode::OK
+    );
+    let (status, _, _) = request(
+        &app,
+        "POST",
+        &format!("{contest}/practice/check"),
+        &a,
+        json!({"ordinal":1,"source":"вперед"}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let new_a = "счёт = 3\nнаправо";
+    assert_eq!(
+        request(
+            &app,
+            "PUT",
+            &endpoint,
+            &a,
+            json!({"ordinal":1,"revision":1,"source":new_a,"submit":true})
+        )
+        .await
+        .1["ready"],
+        true
+    );
+    assert_eq!(
+        request(
+            &app,
+            "PUT",
+            &endpoint,
+            &b,
+            json!({"ordinal":1,"revision":1,"source":"опечатка","submit":true})
+        )
+        .await
+        .1["ready"],
+        false
+    );
+    assert_eq!(
+        request(
+            &app,
+            "PUT",
+            &endpoint,
+            &a,
+            json!({"ordinal":1,"revision":2,"source":"несданный = 4\nвперед","submit":false})
+        )
+        .await
+        .1["ready"],
+        false
+    );
+    // Race against an elapsed server deadline, not the timer shown in the browser.
+    conn.execute(
+        "UPDATE live_events SET deadline_ms=1 WHERE competition_id=?1",
+        [id],
+    )
+    .unwrap();
+    assert_eq!(
+        request(
+            &app,
+            "PUT",
+            &endpoint,
+            &a,
+            json!({"ordinal":1,"revision":3,"source":"налево","submit":true})
+        )
+        .await
+        .0,
+        StatusCode::CONFLICT
+    );
+    wait_until(&phase, "countdown").await;
+    conn.execute(
+        "UPDATE live_events SET deadline_ms=1 WHERE competition_id=?1",
+        [id],
+    )
+    .unwrap();
+    wait_until(&phase, "results").await;
+    let frozen = |ordinal: i64, name: &str| {
+        conn.query_row("SELECT f.source FROM frozen_programs f JOIN contestants c ON c.id=f.contestant_id WHERE f.competition_id=?1 AND f.ordinal=?2 AND c.name=?3",rusqlite::params![id,ordinal,name],|row|row.get::<_,String>(0)).unwrap()
+    };
+    assert_eq!(frozen(0, "А"), old_a);
+    assert_eq!(frozen(0, "Б"), old_b);
+    assert_eq!(frozen(1, "А"), new_a);
+    assert_eq!(frozen(1, "Б"), old_b);
+    assert_eq!(
+        control(&app, &manage, &admin, json!({"action":"next","ordinal":1})).await,
+        StatusCode::NO_CONTENT
+    );
+    let (_, third, _) = request(&app, "GET", &format!("{contest}/state"), &a, Value::Null).await;
+    assert_eq!(third["event"]["ordinal"], 2);
+    assert_eq!(third["event"]["phase"], "writing");
+    assert_eq!(third["round"]["seconds"], 30);
+    assert_eq!(third["draft"]["source"], new_a);
+    assert_eq!(third["draft"]["revision"], 2);
+    assert_eq!(third["draft"]["ready"], true);
+    assert_eq!(
+        request(
+            &app,
+            "PUT",
+            &endpoint,
+            &a,
+            json!({"ordinal":1,"revision":2,"source":"вперед","submit":true})
+        )
+        .await
+        .0,
+        StatusCode::CONFLICT
+    );
+    // Third round without new submissions carries the last accepted versions.
+    assert_eq!(
+        control(&app, &manage, &admin, json!({"action":"stop","ordinal":2})).await,
+        StatusCode::NO_CONTENT
+    );
+    wait_until(&phase, "countdown").await;
+    conn.execute(
+        "UPDATE live_events SET deadline_ms=1 WHERE competition_id=?1",
+        [id],
+    )
+    .unwrap();
+    wait_until(&phase, "results").await;
+    assert_eq!(frozen(2, "А"), new_a);
+    assert_eq!(frozen(2, "Б"), old_b);
+    assert_eq!(
+        control(&app, &manage, &admin, json!({"action":"next","ordinal":2})).await,
+        StatusCode::NO_CONTENT
+    );
+    let (_, history, _) = request(
+        &app,
+        "GET",
+        &format!("/api/admin/history/{id}"),
+        &admin,
+        Value::Null,
+    )
+    .await;
+    assert_eq!(history["rounds"][0]["results"], original_results);
     worker.abort();
 }

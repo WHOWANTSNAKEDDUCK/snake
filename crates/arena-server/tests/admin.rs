@@ -83,7 +83,7 @@ async fn participant_has_no_admin_rights_and_logout_revokes_server_session() {
         "POST",
         "/api/training/levels/first/sessions",
         "",
-        json!({"source":"вправо"}),
+        json!({"source":"вперед"}),
     )
     .await;
     let participant_cookie = format!(
@@ -96,6 +96,7 @@ async fn participant_has_no_admin_rights_and_logout_revokes_server_session() {
         ("POST", "/api/admin/competitions"),
         ("POST", "/api/admin/preview"),
         ("POST", "/api/admin/preview/sessions/a/step"),
+        ("POST", "/api/admin/preview/sessions/a/code-step"),
     ] {
         assert_eq!(
             request(&app, method, path, &participant_cookie, Value::Null)
@@ -151,6 +152,14 @@ async fn maps_rounds_and_credentials_restore_after_reopening_the_database() {
     let first_app = app(Some(&path), Some(PASSWORD));
     let token = login(&first_app).await;
     let data = templates(&first_app, &token).await;
+    for size in [1, 2, 4, 42, 43] {
+        let mut invalid = data[0].clone();
+        invalid["vision_size"] = size.into();
+        let (status, error, _) =
+            request(&first_app, "POST", "/api/admin/levels", &token, invalid).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert!(error["message"].as_str().unwrap().contains("видимости"));
+    }
     let mut invalid = data[0].clone();
     invalid["obstacles"] = json!([{"x":0,"y":2}]);
     let (status, invalid, _) =
@@ -170,7 +179,7 @@ async fn maps_rounds_and_credentials_restore_after_reopening_the_database() {
         "POST",
         "/api/admin/levels",
         &token,
-        data[21].clone(),
+        data[9].clone(),
     )
     .await;
     assert_eq!(status, StatusCode::CREATED);
@@ -180,7 +189,7 @@ async fn maps_rounds_and_credentials_restore_after_reopening_the_database() {
         "POST",
         "/api/admin/levels",
         &token,
-        data[22].clone(),
+        data[10].clone(),
     )
     .await;
     let competition = json!({
@@ -211,7 +220,8 @@ async fn maps_rounds_and_credentials_restore_after_reopening_the_database() {
         .0,
         StatusCode::UNPROCESSABLE_ENTITY
     );
-    let mut renamed = data[21].clone();
+    let mut renamed = data[9].clone();
+    renamed["vision_size"] = 19.into();
     renamed["title"] = "Новая дорога".into();
     assert_eq!(
         request(
@@ -263,6 +273,7 @@ async fn maps_rounds_and_credentials_restore_after_reopening_the_database() {
         Value::Null,
     )
     .await;
+    assert_eq!(map["vision_size"], 19);
     assert_eq!(map["title"], "Новая дорога");
     assert_eq!(map["obstacles"], level["obstacles"]);
     let (_, restored, _) = request(
@@ -395,12 +406,20 @@ async fn preinstalled_levels_are_stable_and_deleted_competitions_free_lobby_slot
     let token = login(&app_before).await;
     let (_, levels, _) =
         request(&app_before, "GET", "/api/admin/levels", &token, Value::Null).await;
-    assert_eq!(levels.as_array().unwrap().len(), 30);
+    assert_eq!(levels.as_array().unwrap().len(), 13);
+    assert!(
+        levels
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|level| level["competition"].is_null()
+                || level["competition"]["mode"] == "survival")
+    );
     let lanes = levels
         .as_array()
         .unwrap()
         .iter()
-        .find(|level| level["template_key"] == "contest-demo-food")
+        .find(|level| level["template_key"] == "contest-demo-survival")
         .unwrap();
     let level_path = format!("/api/admin/levels/{}", lanes["id"]);
     assert_eq!(
@@ -532,15 +551,14 @@ async fn every_template_runs_real_dsl_via_the_preview_api() {
     let app = app(None, Some(PASSWORD));
     let token = login(&app).await;
     let data = templates(&app, &token).await;
-    assert_eq!(data.len(), 30);
+    assert_eq!(data.len(), 13);
     for (index, level) in data.into_iter().enumerate() {
         let (status, detail, _) =
             request(&app, "POST", "/api/admin/preview", &token, level.clone()).await;
         assert_eq!(status, StatusCode::OK, "{detail}");
         let source = level["starter"].as_str().unwrap();
-        if source.is_empty() {
-            // Демо-раунды используют разные решения для разных стартов.
-            assert!((12..30).contains(&index));
+        if level["competition"]["mode"] == "survival" {
+            assert!(source.is_empty());
             continue;
         }
         let (status, mut board, _) = request(
@@ -574,27 +592,9 @@ async fn every_template_runs_real_dsl_via_the_preview_api() {
         }
         assert_eq!(board["finished"], true, "{board}");
         let snakes = board["board"]["snakes"].as_array().unwrap();
-        match index {
-            0..=3 | 6..=8 => assert_eq!(board["success"], true, "{board}"),
-            4 => {
-                assert_eq!(board["success"], true, "{board}");
-                assert_eq!(snakes[0]["food_eaten"], 4);
-            }
-            5 => {
-                assert_eq!(snakes.len(), 2);
-                assert!(
-                    snakes.iter().all(|snake| snake["food_eaten"] == 1),
-                    "{board}"
-                );
-            }
-            9..=11 => {
-                assert_eq!(snakes.len(), level["players"].as_u64().unwrap() as usize);
-                assert!(
-                    snakes.iter().all(|snake| snake["food_eaten"] == 2),
-                    "{board}"
-                );
-            }
-            _ => unreachable!(),
+        assert_eq!(board["success"], true, "{board}");
+        if index == 4 {
+            assert_eq!(snakes[0]["food_eaten"], 4);
         }
         assert_eq!(
             request(&app, "DELETE", &session, &token, Value::Null)
@@ -617,8 +617,74 @@ async fn only_compatible_competitive_maps_and_two_to_thirty_players_allowed() {
         .unwrap();
     let duel = levels
         .iter()
-        .find(|l| l["template_key"] == "contest-2-food")
+        .find(|l| l["template_key"] == "contest-2-survival")
         .unwrap();
+    let template = duel.as_object().unwrap();
+    let mut definition = json!(template);
+    let obj = definition.as_object_mut().unwrap();
+    obj.remove("id");
+    obj.remove("template_key");
+    definition["competition"]["length_advantage"] = true.into();
+    definition["competition"]["food_minimum"] = 1.into();
+    definition["competition"]["food_maximum"] = 20.into();
+    definition["competition"]["food_period"] = 12.into();
+    definition["competition"]["energy"] = 100.into();
+    definition["competition"]["food_goal"] = 2.into();
+    definition["competition"]["respawn_delay"] = 5.into();
+    let (status, normalized, _) = request(
+        &app,
+        "POST",
+        "/api/admin/levels",
+        &token,
+        definition.clone(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{normalized}");
+    let rules = &normalized["competition"];
+    assert_eq!(rules["food_initial"], 10);
+    assert_eq!(rules["food_minimum"], 10);
+    assert_eq!(rules["food_maximum"], 10);
+    assert_eq!(rules["food_period"], 0);
+    assert_eq!(rules["length_advantage"], false);
+    for key in ["energy", "food_goal", "respawn_delay"] {
+        assert!(normalized["competition"][key].is_null());
+    }
+    let mut invalid_count = definition.clone();
+    invalid_count["competition"]["food_initial"] = 0.into();
+    invalid_count["food"] = json!([{"x":0,"y":0}]);
+    let (status, error, _) = request(
+        &app,
+        "POST",
+        "/api/admin/levels",
+        &token,
+        invalid_count.clone(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(
+        error["message"]
+            .as_str()
+            .unwrap()
+            .contains("расставленных яблок")
+    );
+    invalid_count["food"] = json!([]);
+    let (status, empty, _) =
+        request(&app, "POST", "/api/admin/levels", &token, invalid_count).await;
+    assert_eq!(status, StatusCode::CREATED, "{empty}");
+    assert_eq!(empty["competition"]["food_initial"], 0);
+    assert_eq!(empty["competition"]["food_maximum"], 0);
+    for mode in ["food_hunt", "territory"] {
+        definition["competition"]["mode"] = mode.into();
+        let (status, _, _) = request(
+            &app,
+            "POST",
+            "/api/admin/levels",
+            &token,
+            definition.clone(),
+        )
+        .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    }
     for (players, level, ready) in [
         (1, duel, true),
         (31, duel, true),
@@ -638,4 +704,37 @@ async fn only_compatible_competitive_maps_and_two_to_thirty_players_allowed() {
         .await;
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{response}");
     }
+}
+
+#[tokio::test]
+async fn administrator_preview_supports_instruction_step() {
+    let app = app(None, Some(PASSWORD));
+    let admin = login(&app).await;
+    let level = templates(&app, &admin)
+        .await
+        .into_iter()
+        .find(|level| level["competition"]["mode"] == "survival")
+        .unwrap();
+    let (status, created, _) = request(
+        &app,
+        "POST",
+        "/api/admin/preview/sessions",
+        &admin,
+        json!({"level":level,"source":"число = 123\nвперед"}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{created}");
+    let endpoint = format!(
+        "/api/admin/preview/sessions/{}/code-step",
+        created["id"].as_str().unwrap()
+    );
+    let (status, paused, _) = request(&app, "POST", &endpoint, &admin, Value::Null).await;
+    assert_eq!(status, StatusCode::OK, "{paused}");
+    assert_eq!(paused["board"], created["board"]);
+    assert_eq!(paused["decision"]["typed_variables"]["число"]["value"], 123);
+    assert_eq!(paused["decision"]["complete"], false);
+    let (status, done, _) = request(&app, "POST", &endpoint, &admin, Value::Null).await;
+    assert_eq!(status, StatusCode::OK, "{done}");
+    assert_eq!(done["board"]["tick"], 1);
+    assert_eq!(done["decision"]["complete"], true);
 }
